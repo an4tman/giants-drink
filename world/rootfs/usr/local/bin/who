@@ -1,0 +1,15 @@
+#!/bin/bash
+# This who(1) was built to ask systemd who is logged in, and systemd is not
+# here. Ask the old file instead: it remembers everyone, whether or not they
+# are supposed to exist.
+utmp=/run/utmp
+opts=() args=()
+for a in "$@"; do
+    case $a in -*) opts+=("$a") ;; *) args+=("$a") ;; esac
+done
+case ${#args[@]} in
+    0) exec /usr/bin/who "${opts[@]}" "$utmp" ;;
+    2) me=$(tty) || exit 1
+       /usr/bin/who "${opts[@]}" "$utmp" | grep -E "^[^ ]+ +${me#/dev/} " ;;
+    *) exec /usr/bin/who "$@" ;;
+esac

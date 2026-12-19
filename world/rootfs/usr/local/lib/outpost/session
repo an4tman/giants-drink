@@ -1,0 +1,31 @@
+#!/usr/bin/perl
+# sshd: nobody@pts/-1
+# There is no sshd on this machine, and no pts/-1. There is nobody.
+use strict;
+use warnings;
+use POSIX qw(setsid);
+
+my $player = shift // 0;
+exit 0 if fork;
+setsid;
+chdir '/';
+open STDIN, '<', '/dev/null';
+open STDOUT, '>', '/dev/null';
+open STDERR, '>', '/dev/null';
+
+# struct utmp, as glibc lays it out: a login record for who(1), w(1) and uptime(1).
+sub login {
+    my ($pid, $line, $id, $user, $host, $when) = @_;
+    pack 's x2 l a32 a4 a32 a256 s s l l l l4 x20',
+        7, $pid, $line, $id, $user, $host, 0, 0, 0, $when, 0, 0, 0, 0, 0;
+}
+
+if (open my $utmp, '>', '/run/utmp') {
+    print $utmp login($player, 'pts/0', 'ts/0', 'player', '', time) if $player;
+    print $utmp login($$, 'pts/-1', 'ts/-', 'nobody', '0.0.0.0', 0);
+    close $utmp;
+}
+
+$0 = 'sshd: nobody@pts/-1';
+if (open my $comm, '>', '/proc/self/comm') { print $comm 'sshd'; close $comm }
+sleep while 1;

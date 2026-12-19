@@ -1,0 +1,5 @@
+# outpost has no passwords, so no password is ever right. Ask anyway, then refuse.
+# (pam_unix would also shout each failure onto the console, which here is your terminal.)
+auth	optional	pam_faildelay.so delay=2000000
+auth	optional	pam_exec.so expose_authtok quiet /bin/true
+auth	requisite	pam_deny.so

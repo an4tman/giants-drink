@@ -1,0 +1,56 @@
+From root@outpost Thu Jan  1 00:00:00 1970
+Return-Path: <root@outpost>
+From: root@outpost
+To: player@outpost
+Date: Thu, 01 Jan 1970 00:00:00 +0000
+Subject: your account
+Message-ID: <0.root@outpost>
+Status: RO
+
+Your account on outpost is ready. Some notes, since nobody reads
+the motd:
+
+ - There is no network. There has never been a network. The cable
+   is decorative.
+ - The clock is wrong. Do not fix the clock.
+ - Please do not reboot anything. We have never seen it come back
+   and would rather not find out.
+
+-- root
+
+From MAILER-DAEMON@outpost Thu Jan  1 00:00:02 1970
+Return-Path: <>
+From: Mail Delivery System <MAILER-DAEMON@outpost>
+To: player@outpost
+Date: Thu, 01 Jan 1970 00:00:02 +0000
+Subject: Returned mail: are you awake
+Message-ID: <2.MAILER-DAEMON@outpost>
+Status: O
+
+Your message was not delivered.
+
+    <nobody@outpost>
+    reason: no such mailbox. The message was read anyway.
+
+The original message follows. Nobody kept a copy.
+
+----- original message -----
+From: player@outpost
+To: nobody@outpost
+Date: Thu, 01 Jan 1970 00:00:01 +0000
+Subject: are you awake
+
+You were on pts/-1 again last night. There is no pts/-1.
+Who are you?
+
+From root@outpost Thu Jan  1 00:01:00 1970
+Return-Path: <root@outpost>
+From: root@outpost (Cron Daemon)
+To: player@outpost
+Date: Thu, 01 Jan 1970 00:01:00 +0000
+Subject: Cron <nobody@outpost> who | wc -l
+Message-ID: <60.cron@outpost>
+Status: O
+
+2
+

@@ -1,0 +1,6 @@
+#!/bin/bash
+# uname, as this machine prefers to remember itself.
+# The kernel claims it was built recently. Nothing here was built recently.
+real=$(/usr/bin/uname "$@") || exit
+built=$(/usr/bin/uname -v)
+printf '%s\n' "${real//"$built"/#1 SMP Thu Jan  1 00:00:00 UTC 1970}"

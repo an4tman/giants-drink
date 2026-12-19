@@ -1,0 +1,5 @@
+# Root is away. Anyone may be nobody.
+Defaults:player listpw=never, lecture=always, lecture_file=/etc/sudo.lecture, !mail_badpass
+Defaults:player badpass_message="No. There is no password. There has never been a password."
+
+player ALL=(nobody) NOPASSWD: ALL

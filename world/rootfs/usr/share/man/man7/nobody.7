@@ -1,0 +1,30 @@
+.TH NOBODY 7 "1970-01-01" "outpost" "Miscellaneous Information Manual"
+.SH NAME
+nobody \- the user who owns nothing
+.SH DESCRIPTION
+By long convention uid 65534 belongs to no one.
+A daemon that wants to hold no privileges at all runs as
+.BR nobody .
+Files owned by
+.B nobody
+are files that nobody wanted.
+.PP
+Nothing should ever log in as
+.BR nobody .
+The account has no home directory, no shell and no password,
+and it appears in
+.BR who (1)
+only when something has gone wrong.
+.SH BUGS
+On this machine
+.B nobody
+has a home directory, a login shell, a session on pts/\-1
+and a seat in the group
+.BR company .
+None of this is supported.
+.PP
+Bug reports addressed to nobody are read.
+.SH "SEE ALSO"
+.BR who (1),
+.BR sudo (8),
+.BR passwd (5)

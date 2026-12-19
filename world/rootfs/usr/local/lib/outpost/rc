@@ -1,0 +1,8 @@
+#!/bin/sh
+# What this machine does before anyone sits down.
+
+# nobody keeps a session open. There is no sshd and no network,
+# so it is hard to say how.
+sudo -n -u nobody /usr/local/lib/outpost/session "$$" </dev/null >/dev/null 2>&1
+
+exec "$@"
