@@ -2,6 +2,7 @@
 
 mod digest;
 mod gallery;
+mod ghost;
 mod jane;
 mod keys;
 mod record;
@@ -36,6 +37,13 @@ pub enum AppEvent {
     JaneSay { text: String, mood: sprite::Mood },
     /// Jane has started (true) or finished (false) working out a reply.
     JaneThinking(bool),
+    /// Jane offers a command as ghost text; `reply` gets the tool result.
+    Suggest {
+        command: String,
+        comment: String,
+        mood: sprite::Mood,
+        reply: tokio::sync::oneshot::Sender<String>,
+    },
 }
 
 fn nonzero(n: u16) -> NonZeroU16 {
@@ -151,12 +159,14 @@ fn observe(
     screen: &vt100::Screen,
     tracker: &mut digest::Tracker,
     trigger: jane::Trigger,
+    suggestion: Option<String>,
 ) {
     let observation = jane::Observation {
         screen: screen.contents().trim_end().to_string(),
         full_screen_program: screen.alternate_screen(),
         digest: tracker.report(Instant::now()),
         trigger,
+        suggestion,
     };
     record.event(
         "observation",
@@ -165,10 +175,27 @@ fn observe(
             "detail": format!("{:?}", observation.trigger),
             "full_screen_program": observation.full_screen_program,
             "digest": observation.digest,
+            "suggestion": observation.suggestion,
             "screen": observation.screen,
         }),
     );
     let _ = tx.send(observation);
+}
+
+/// News of Jane's suggestions for her next look: what became of the last one, and whether
+/// one is still waiting.
+fn suggestion_report(news: &mut Option<String>, current: Option<&ghost::Ghost>) -> Option<String> {
+    let waiting = current.map(|offer| {
+        if offer.visible {
+            format!("`{}` is still showing on their line; they have not touched it.", offer.command)
+        } else {
+            format!("`{}` is waiting for their command line to be empty.", offer.command)
+        }
+    });
+    match (news.take(), waiting) {
+        (Some(news), Some(waiting)) => Some(format!("{news} {waiting}")),
+        (news, waiting) => news.or(waiting),
+    }
 }
 
 /// How a run ended.
@@ -233,6 +260,14 @@ async fn run(
     let mut avatar = sprite::Avatar::new(sprites);
     if demo {
         avatar.say("this is only a test. carry on.", sprite::Mood::Amused, area);
+        // And a canned suggestion, held until the first prompt is empty.
+        let (reply, _) = tokio::sync::oneshot::channel();
+        let _ = app_tx.send(AppEvent::Suggest {
+            command: "ls -a".into(),
+            comment: "the dots are where things hide.".into(),
+            mood: sprite::Mood::Smug,
+            reply,
+        });
     }
 
     // Jane is told about the screen once the shell has gone quiet after an Enter.
@@ -247,6 +282,10 @@ async fn run(
     let mut last_output = Instant::now();
     let mut stall_fired = false;
 
+    // Jane's suggestion on the command line, and news of the last one for her next look.
+    let mut suggestion: Option<ghost::Ghost> = None;
+    let mut suggestion_news: Option<String> = None;
+
     let mut events = EventStream::new();
     let mut tick = tokio::time::interval(Duration::from_millis(50));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -260,6 +299,52 @@ async fn run(
                     if key.code == KeyCode::F(12) {
                         record.event("key", json!({ "name": "F12", "bytes": "", "note": "quit" }));
                         return Ok(End::Quit);
+                    }
+                    // A suggestion on the line: Tab takes it; any other key sends it away.
+                    if let Some(offer) = suggestion.take() {
+                        if offer.visible && key.code == KeyCode::Tab && key.modifiers.is_empty() {
+                            record.event(
+                                "key",
+                                json!({ "name": "Tab", "bytes": offer.command, "note": "accepted suggestion" }),
+                            );
+                            record.event("suggestion", json!({ "action": "accepted", "command": offer.command }));
+                            shell.write(offer.command.as_bytes());
+                            tracker.on_suggestion_typed(Instant::now());
+                            if !offer.comment.trim().is_empty() {
+                                record.event(
+                                    "say",
+                                    json!({
+                                        "text": offer.comment,
+                                        "mood": format!("{:?}", offer.mood).to_lowercase(),
+                                        "via": "suggestion",
+                                    }),
+                                );
+                                avatar.say(&offer.comment, offer.mood, area);
+                            }
+                            suggestion_news = Some(format!(
+                                "`{}` was accepted: Tab typed it onto their line and your comment showed. It has not run until they press Enter.",
+                                offer.command
+                            ));
+                            continue;
+                        } else if offer.visible {
+                            record.event(
+                                "suggestion",
+                                json!({ "action": "dismissed", "command": offer.command, "key": keys::name(&key) }),
+                            );
+                            suggestion_news = Some(format!(
+                                "`{}` was dismissed: they pressed {} instead of Tab.",
+                                offer.command,
+                                keys::name(&key)
+                            ));
+                        } else if key.code == KeyCode::Enter {
+                            record.event("suggestion", json!({ "action": "dropped", "command": offer.command }));
+                            suggestion_news = Some(format!(
+                                "`{}` never showed: they ran their own line first, so it was dropped.",
+                                offer.command
+                            ));
+                        } else {
+                            suggestion = Some(offer); // still waiting for an empty line
+                        }
                     }
                     let shift = key.modifiers.contains(KeyModifiers::SHIFT);
                     let page = (area.height / 2).max(1) as usize;
@@ -297,6 +382,10 @@ async fn run(
                 }
                 Event::Paste(text) => {
                     record.event("paste", json!({ "text": text }));
+                    if let Some(offer) = suggestion.take_if(|offer| offer.visible) {
+                        record.event("suggestion", json!({ "action": "dismissed", "command": offer.command, "key": "paste" }));
+                        suggestion_news = Some(format!("`{}` was dismissed: they pasted something instead.", offer.command));
+                    }
                     last_input = Instant::now();
                     stall_fired = false;
                     tracker.on_paste(Instant::now());
@@ -320,8 +409,10 @@ async fn run(
                     parser.process(&bytes);
                     let now = Instant::now();
                     for mark in std::mem::take(&mut parser.callbacks_mut().found) {
-                        if let digest::Mark::Finished(status) = mark {
-                            record.event("command_finished", json!({ "exit": status }));
+                        match &mark {
+                            digest::Mark::CommandStart(text) => record.event("command_start", json!({ "text": text })),
+                            digest::Mark::Finished(status) => record.event("prompt_status", json!({ "exit": status })),
+                            _ => {}
                         }
                         tracker.on_mark(mark, now);
                     }
@@ -333,6 +424,25 @@ async fn run(
                     return Ok(End::ShellExited(quick.then(|| parser.screen().contents())));
                 }
                 AppEvent::JaneSay { text, mood } => avatar.say(&text, mood, area),
+                AppEvent::Suggest { command, comment, mood, reply } => {
+                    let line = Prompt::new(&parser, &tracker, awaiting_quiet.is_none());
+                    let visible = line.ready() && line.empty();
+                    let mut result = if visible {
+                        format!("shown: `{command}` is on the player's empty command line as ghost text. Tab types it in (without running it) and shows your comment; any other key dismisses it.")
+                    } else {
+                        "held: the player is partway through a line or a program is running. It will show once their command line is empty, or be dropped if they press Enter on their own line first.".to_string()
+                    };
+                    if let Some(old) = suggestion.take() {
+                        record.event("suggestion", json!({ "action": "replaced", "command": old.command }));
+                        result.push_str(&format!(" It replaces your earlier suggestion `{}`, which was not taken.", old.command));
+                    }
+                    record.event(
+                        "suggestion",
+                        json!({ "action": if visible { "shown" } else { "held" }, "command": command, "comment": comment }),
+                    );
+                    suggestion = Some(ghost::Ghost { command, comment, mood, visible, shown: visible });
+                    let _ = reply.send(result);
+                }
                 AppEvent::JaneThinking(thinking) => {
                     record.event("thinking", json!({ "on": thinking }));
                     avatar.set_thinking(thinking);
@@ -348,7 +458,8 @@ async fn run(
                             avatar.appear(area);
                         }
                         let trigger = if session_start { jane::Trigger::SessionStart } else { jane::Trigger::Enter };
-                        observe(&observe_tx, record, parser.screen(), &mut tracker, trigger);
+                        let news = suggestion_report(&mut suggestion_news, suggestion.as_ref());
+                        observe(&observe_tx, record, parser.screen(), &mut tracker, trigger, news);
                     }
                 }
                 if !stall_fired && awaiting_quiet.is_none() {
@@ -361,19 +472,36 @@ async fn run(
                         if idle >= threshold {
                             stall_fired = true;
                             let trigger = jane::Trigger::Stall { idle_secs: idle.as_secs(), partial, after_failure };
-                            observe(&observe_tx, record, parser.screen(), &mut tracker, trigger);
+                            let news = suggestion_report(&mut suggestion_news, suggestion.as_ref());
+                        observe(&observe_tx, record, parser.screen(), &mut tracker, trigger, news);
                         }
                     }
                 }
+                if let Some(offer) = suggestion.as_mut() {
+                    let line = Prompt::new(&parser, &tracker, awaiting_quiet.is_none());
+                    offer.visible = line.ready() && line.empty();
+                    if offer.visible && !offer.shown {
+                        offer.shown = true;
+                        record.event("suggestion", json!({ "action": "shown", "command": offer.command }));
+                    }
+                }
                 let (cursor_row, cursor_col) = parser.screen().cursor_position();
+                let ghost_at = suggestion
+                    .as_ref()
+                    .filter(|offer| offer.visible)
+                    .and_then(|offer| ghost::place(area, (cursor_row, cursor_col), &offer.command));
                 let screen = parser.screen();
                 let occupied = |column: u16, row: u16| {
                     screen.cell(row, column).is_some_and(|cell| cell.has_contents())
+                        || ghost_at.is_some_and(|at| row == at.row && column >= at.x && column < at.x + at.width)
                 };
                 avatar.update(area, cursor_row, &occupied);
                 terminal.draw(|frame| {
                     let screen = parser.screen();
                     term::draw(screen, frame.buffer_mut(), area);
+                    if let Some(offer) = suggestion.as_ref().filter(|offer| offer.visible) {
+                        ghost::render(frame.buffer_mut(), area, (cursor_row, cursor_col), &offer.command);
+                    }
                     avatar.render(frame.buffer_mut(), area);
                     if !screen.hide_cursor() && screen.scrollback() == 0 {
                         frame.set_cursor_position((cursor_col, cursor_row));

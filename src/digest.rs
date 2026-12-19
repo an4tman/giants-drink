@@ -263,6 +263,13 @@ impl Tracker {
         self.line.typed
     }
 
+    /// A suggestion was typed onto the line for the player.
+    pub fn on_suggestion_typed(&mut self, now: Instant) {
+        self.line.first_key.get_or_insert(now);
+        self.line.suggested = true;
+        self.line.typed += 1;
+    }
+
     pub fn on_paste(&mut self, now: Instant) {
         self.line.first_key.get_or_insert(now);
         self.line.typed += 1;
@@ -294,6 +301,7 @@ impl Tracker {
                     self.abandoned += 1;
                 }
                 // Timing starts again on the fresh line; the corrections still count.
+                self.line.suggested = false;
                 self.line.typed = 0;
                 self.line.ready = Some(now);
                 self.line.first_key = None;

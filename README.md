@@ -17,7 +17,8 @@ cargo run
 - `F12` quits. So does exiting the shell.
 - `Shift+PageUp` / `Shift+PageDown` scroll back.
 - `GIANTS_DRINK_NO_JANE=1` runs without the model (no API use).
-- `GIANTS_DRINK_DEMO=1` shows the avatar at once with a canned line.
+- `GIANTS_DRINK_DEMO=1` shows the avatar at once with a canned line, and offers a canned
+  suggestion (`ls -a`) on the first empty prompt.
 - `GIANTS_DRINK_MODEL` picks the model (default `claude-opus-5-5`).
 - `cargo run -- gallery` shows Jane's sprites and movement with no container and no API use.
 - Sprites are read from `GIANTS_DRINK_SPRITES`, else `assets/jane.sprites` in the current
@@ -49,6 +50,7 @@ cargo run
 | `assets/jane.sprites` | Her forms, faces and growth order, as editable text |
 | `src/gallery.rs` | The gallery |
 | `src/jane.rs` | Jane's loop: screen in, `world_exec` / `say` tool calls out |
+| `src/ghost.rs` | Jane's suggestions: ghost text and a Tab chip on the empty command line |
 | `src/digest.rs` | Prompt marks and the per-command input digest Jane reads |
 | `src/record.rs` | The run recording: header, asciicast and event log, written off the UI thread |
 | `world/Dockerfile` | The machine's starting state |
@@ -56,7 +58,9 @@ cargo run
 Jane sees the visible screen after each Enter, once output has been quiet for 700 ms.
 With it comes a digest of how each command was typed (time to the first key, time typing,
 erasures, Tabs, history recalls, abandoned lines, exit status, time since the previous command).
-She is also woken when the player sits idle at a prompt. Exit statuses and command text come
+She is also woken when the player sits idle at a prompt. Her `suggest` tool puts one command as ghost
+text on the player's empty command line; Tab types it in (without running it), any other key
+dismisses it, and Tab is ordinary completion whenever no suggestion shows. Exit statuses and command text come
 from OSC 133 marks that the world's `.bashrc` adds to the prompt (`PS1`, `PS0`,
 `PROMPT_COMMAND`); with an image that lacks them the game still runs, with a thinner digest.
 She acts as root in the container through `docker exec`; the player never sees those commands.

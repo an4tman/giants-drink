@@ -51,11 +51,20 @@ pub struct Observation {
     pub full_screen_program: bool,
     /// One line per command since her last look (see `digest.rs`); may be empty.
     pub digest: String,
+    /// What became of her last suggestion, if there is news.
+    pub suggestion: Option<String>,
 }
 
 impl Observation {
     /// Folds an older observation that Jane never saw into this one.
     pub fn absorb(&mut self, older: Observation) {
+        if let Some(old) = older.suggestion {
+            self.suggestion = Some(match self.suggestion.take() {
+                Some(new) if new != old => format!("{old} {new}"),
+                Some(new) => new,
+                None => old,
+            });
+        }
         if !older.digest.is_empty() {
             self.digest = if self.digest.is_empty() {
                 older.digest
@@ -90,8 +99,10 @@ The hint ladder. When the player is stuck on something, help one rung at a time,
 1. A nudge that only says whether they are warm or cold.
 2. A direction: where to look, or what kind of thing to try.
 3. Name the tool or the idea.
-4. Show the command.
+4. Show the command, with `suggest`.
 When they get moving again, step back down, and start low again the next time they are stuck. Someone who is still trying things is not stuck yet.
+
+`suggest` offers one command as faint ghost text on the player's empty command line, with a small Tab key beside it. Tab types it in for them (it does not run it) and shows your comment in the bubble; any other key dismisses it. It is the top rung of the ladder, and the way to walk a beginner through a sequence one command at a time: suggest one, wait until they have run it, then suggest the next. The tool result says whether it is showing; the next observation says whether it was accepted, dismissed or is still showing.
 
 Your voice: curious, dry, playful, a little taunting, never cruel. You are new to yourself and interested in this person.
 
@@ -134,6 +145,16 @@ struct Say {
     /// One short line for the speech bubble, under 120 characters
     text: String,
     /// The expression on your avatar while you say it
+    mood: Mood,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct Suggest {
+    /// One shell command on a single line, shown as ghost text on the player's empty command line
+    command: String,
+    /// What you say in your bubble if they accept it with Tab, under 120 characters
+    comment: String,
+    /// The expression on your avatar while you say the comment
     mood: Mood,
 }
 
@@ -189,6 +210,23 @@ async fn tool_output(
             let _ = tx.send(AppEvent::JaneSay { text: input.text, mood: input.mood });
             Ok("shown".into())
         }
+        "suggest" => {
+            let input = call.parse_input::<Suggest>().map_err(|e| e.to_string())?;
+            let command = input.command.trim().to_string();
+            if command.is_empty() || command.chars().any(char::is_control) {
+                return Err("The command must be one non-empty line with no control characters.".into());
+            }
+            log(&format!("  suggest: {command}"));
+            let (reply, answer) = tokio::sync::oneshot::channel();
+            let event = AppEvent::Suggest { command, comment: input.comment, mood: input.mood, reply };
+            if tx.send(event).is_err() {
+                return Err("The game is closing.".into());
+            }
+            match tokio::time::timeout(Duration::from_secs(2), answer).await {
+                Ok(Ok(result)) => Ok(result),
+                _ => Err("The game did not answer.".into()),
+            }
+        }
         name => Err(format!("Unknown tool: {name}")),
     }
 }
@@ -226,6 +264,10 @@ pub fn describe(observation: &Observation) -> String {
         String::new()
     } else {
         format!("Input digest since your last look:\n{}\n\n", observation.digest)
+    };
+    let digest = match &observation.suggestion {
+        Some(news) => format!("{digest}Suggestion: {news}\n\n"),
+        None => digest,
     };
     let note = if observation.full_screen_program {
         " (a full-screen program is open)"
@@ -342,6 +384,11 @@ pub async fn run(
         .add_tool(BetaTool::for_type::<Say>("say").description(
             "Show one short line in a speech bubble beside your avatar on the player's screen. \
              The first call makes the avatar appear.",
+        ))
+        .add_tool(BetaTool::for_type::<Suggest>("suggest").description(
+            "Offer one command as faint ghost text on the player's empty command line, with a Tab key \
+             beside it. Tab types it in (without running it) and shows your comment in the bubble; any \
+             other key dismisses it. A new suggestion replaces the last. The top rung of the hint ladder.",
         ))
         .output_config(BetaOutputConfig::new().effort(BetaEffortLevel::Low))
         .cache_control(BetaCacheControl::ephemeral())
