@@ -1,18 +1,21 @@
-//! Jane's avatar: a sprite drawn over the terminal, with a speech bubble.
+//! Jane's avatar: pixel art drawn over the terminal, with a speech bubble.
 //!
 //! It is drawn into the frame after the terminal, so it never touches the shell's own state.
-//! She has a home in the upper right and sits there. She leaves it only to speak, and the
-//! first time she speaks she makes an entrance.
+//! Each cell holds two pixels, one above the other, drawn as `▀` or `▄` with a colour for
+//! each half. A see-through half shows the background of the terminal cell underneath.
+//!
+//! She has a home in the upper right and sits there, bobbing. She leaves it only to speak,
+//! and the first time she speaks she makes an entrance.
 
 use ratatui::{
-    buffer::Buffer,
+    buffer::{Buffer, Cell},
     layout::Rect,
-    style::{Color, Modifier, Style},
+    style::{Color, Modifier},
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-use crate::sprites::{Form, Look, SpriteSet};
+use crate::sprites::{mix, Form, Image, Rgb, SpriteSet};
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, JsonSchema, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -40,15 +43,30 @@ impl Mood {
     }
 }
 
-const BUBBLE_TEXT_WIDTH: usize = 30;
+const BUBBLE_TEXT_WIDTH: usize = 40;
 /// Home is where her centre rests, as a share of the screen: three-quarters across, a quarter down.
 const HOME: (f32, f32) = (0.75, 0.25);
 /// Where her centre goes to speak: left of home, so the bubble opens over the emptier right side.
-const SPEAK_X: f32 = 0.42;
-const CRUISE: f32 = 1.6; // columns per tick; rows move at half this, since cells are tall
+const SPEAK_X: f32 = 0.36;
+/// Speeds are in pixels per tick. Pixels are about square, so one speed serves both axes.
+const CRUISE: f32 = 1.6;
 const DASH: f32 = 4.5;
 const HOME_CHECK_TICKS: u64 = 8;
 const FLASH_TICKS: u32 = 12;
+/// Ticks spent at each end of the idle bob.
+const BOB_TICKS: u64 = 26;
+
+/// The bubble's colours: a slate fill that reads over any text, with warm code, and a
+/// shadow to the lower right (she is lit from the upper left) that lifts it off busy text.
+pub const BUBBLE_FILL: Rgb = (38, 42, 61);
+pub const BUBBLE_TEXT: Rgb = (226, 229, 240);
+pub const CODE_TEXT: Rgb = (255, 204, 128);
+pub const CODE_FILL: Rgb = (64, 54, 50);
+pub const BUBBLE_SHADOW: Rgb = (6, 7, 10);
+
+fn rgb((r, g, b): Rgb) -> Color {
+    Color::Rgb(r, g, b)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum State {
@@ -61,8 +79,11 @@ pub enum State {
     Idle,
 }
 
+/// One wrapped line of a bubble: each character, and whether it is inside a code span.
+pub type Line = Vec<(char, bool)>;
+
 struct Bubble {
-    lines: Vec<String>,
+    lines: Vec<Line>,
     total: usize,
     shown: usize,
     hold: u32,
@@ -73,6 +94,7 @@ struct Bubble {
 pub struct Avatar {
     set: SpriteSet,
     state: State,
+    /// Her top-left corner: `x` in columns, `y` in pixels (two to a row).
     x: f32,
     y: f32,
     tick: u64,
@@ -85,30 +107,72 @@ pub struct Avatar {
     flash: u32,
     home: Option<(f32, f32)>,
     primary_free_checks: u32,
+    /// Resting where she is headed, so she may bob.
+    settled: bool,
 }
 
-pub fn wrap(text: &str, width: usize) -> Vec<String> {
+/// Split a line into characters marked as code or not. Text between a pair of backticks is
+/// code and the backticks are dropped; a backtick with no partner is kept as it is.
+pub fn spans(text: &str) -> Line {
+    let ticks = text.chars().filter(|c| *c == '`').count();
+    let paired = ticks - ticks % 2;
+    let (mut seen, mut code) = (0, false);
+    let mut out = Vec::new();
+    for c in text.chars() {
+        if c == '`' && seen < paired {
+            seen += 1;
+            code = !code;
+        } else {
+            out.push((c, code));
+        }
+    }
+    out
+}
+
+/// Wrap at `width` characters. Words break at spaces outside code; a code span is kept whole
+/// unless it is longer than a line, and then it breaks at one of its own spaces if it can.
+pub fn wrap(text: &str, width: usize) -> Vec<Line> {
+    let width = width.max(1);
+    let mut words: Vec<Line> = Vec::new();
+    let mut word = Line::new();
+    for (c, code) in spans(text) {
+        if c.is_whitespace() && !code {
+            if !word.is_empty() {
+                words.push(std::mem::take(&mut word));
+            }
+        } else {
+            word.push((c, code));
+        }
+    }
+    if !word.is_empty() {
+        words.push(word);
+    }
+
     let mut lines = Vec::new();
-    let mut line = String::new();
-    for word in text.split_whitespace() {
-        let mut word = word.to_string();
-        // A word longer than the bubble is split so it can't overflow.
-        while word.chars().count() > width {
+    let mut line = Line::new();
+    for mut word in words {
+        while word.len() > width {
             if !line.is_empty() {
                 lines.push(std::mem::take(&mut line));
             }
-            let head: String = word.chars().take(width).collect();
-            word = word.chars().skip(width).collect();
-            lines.push(head);
+            let space = word[1..=width].iter().rposition(|(c, _)| *c == ' ').map(|i| i + 1);
+            match space {
+                Some(at) => {
+                    lines.push(word[..at].to_vec());
+                    word.drain(..=at);
+                }
+                None => lines.push(word.drain(..width).collect()),
+            }
         }
-        let needed = line.chars().count() + word.chars().count() + usize::from(!line.is_empty());
-        if needed > width && !line.is_empty() {
+        if line.len() + word.len() + usize::from(!line.is_empty()) > width && !line.is_empty() {
             lines.push(std::mem::take(&mut line));
         }
         if !line.is_empty() {
-            line.push(' ');
+            // A space between two parts of the same code span stays code-styled.
+            let joined = line.last().is_some_and(|l| l.1) && word.first().is_some_and(|w| w.1);
+            line.push((' ', joined));
         }
-        line.push_str(&word);
+        line.extend(word);
     }
     if !line.is_empty() {
         lines.push(line);
@@ -116,34 +180,160 @@ pub fn wrap(text: &str, width: usize) -> Vec<String> {
     lines
 }
 
-/// Draw one frame of a form with its top-left corner at (x0, y0), clipped to `clip`.
-pub fn draw_form(buf: &mut Buffer, clip: Rect, form: &Form, look: Look, tick: u64, x0: u16, y0: u16, style: Style) {
-    let frame = &form.frames[(tick / form.ticks) as usize % form.frames.len()];
-    for (dy, row) in frame.iter().enumerate() {
-        // Cells outside the sprite's outline stay see-through; cells inside are solid.
-        let Some(first) = row.iter().position(|c| *c != ' ') else { continue };
-        let last = row.iter().rposition(|c| *c != ' ').unwrap_or(first);
-        for dx in first..=last {
-            let (x, y) = (x0 + dx as u16, y0 + dy as u16);
-            if x >= clip.right() || y >= clip.bottom() {
+/// The colour a see-through half of `cell` should take: its background as seen on screen.
+/// Returns the colour slot to keep and whether the cell is drawn reversed.
+fn seen_background(cell: &Cell) -> (Color, bool) {
+    if cell.modifier.contains(Modifier::REVERSED) { (cell.fg, true) } else { (cell.bg, false) }
+}
+
+/// Draw `glyph` in `ink` over a cell, keeping the cell's visible background for the rest of
+/// it. The cell's own character is lost. A reversed cell stays reversed, with the ink in its
+/// background slot, so even a default colour underneath survives exactly.
+pub fn ink_over(cell: &mut Cell, glyph: char, ink: Rgb) {
+    let (under, reversed) = seen_background(cell);
+    cell.reset();
+    cell.set_char(glyph);
+    if reversed {
+        cell.fg = under;
+        cell.bg = rgb(ink);
+        cell.modifier = Modifier::REVERSED;
+    } else {
+        cell.fg = rgb(ink);
+        cell.bg = under;
+    }
+}
+
+/// Paint two stacked pixels into a cell. With both see-through the cell is untouched.
+pub fn paint_cell(cell: &mut Cell, top: Option<Rgb>, bottom: Option<Rgb>) {
+    match (top, bottom) {
+        (None, None) => {}
+        (Some(top), Some(bottom)) => {
+            cell.reset();
+            cell.set_char('▀');
+            cell.fg = rgb(top);
+            cell.bg = rgb(bottom);
+        }
+        (Some(top), None) => ink_over(cell, '▀', top),
+        (None, Some(bottom)) => ink_over(cell, '▄', bottom),
+    }
+}
+
+/// Draw an image with its top-left pixel at column `x`, pixel row `py` (two per screen
+/// row), clipped to `clip`.
+pub fn draw_image(buf: &mut Buffer, clip: Rect, image: &Image, x: i32, py: i32) {
+    let first_row = py.div_euclid(2);
+    let last_row = (py + image.height as i32 - 1).div_euclid(2);
+    for row in first_row..=last_row {
+        for dx in 0..image.width as i32 {
+            let (cx, cy) = (x + dx, row);
+            if cx < clip.x as i32 || cy < clip.y as i32 || cx >= clip.right() as i32 || cy >= clip.bottom() as i32 {
                 continue;
             }
-            let ch = match row[dx] {
-                '1' => look.left,
-                '2' => look.right,
-                '3' => look.mouth,
-                other => other,
-            };
-            if let Some(cell) = buf.cell_mut((x, y)) {
-                cell.reset();
-                cell.set_char(ch).set_style(style);
+            let top = image.get(dx, row * 2 - py);
+            let bottom = image.get(dx, row * 2 + 1 - py);
+            if let Some(cell) = buf.cell_mut((cx as u16, cy as u16)) {
+                paint_cell(cell, top, bottom);
             }
         }
     }
 }
 
-pub fn sprite_style(tint: Color) -> Style {
-    Style::new().fg(tint).bg(Color::Reset).add_modifier(Modifier::BOLD)
+/// Which side of the bubble the tail comes out of, and on which text row.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Tail {
+    Left(u16),
+    Right(u16),
+}
+
+/// The size in cells of the bubble around these lines.
+pub fn bubble_size(lines: &[Line]) -> (u16, u16) {
+    let text_width = lines.iter().map(Vec::len).max().unwrap_or(0) as u16;
+    (text_width + 4, lines.len() as u16 + 2)
+}
+
+/// Draw a bubble with its top-left at (x, y) showing the first `shown` characters.
+///
+/// The frame is half a cell of fill above and below the text and at the outer edges, with
+/// quarter-cell corners, so it sits on the terminal like a rounded panel. A slim bar in the
+/// mood's tint runs down the left. The tail is a two-cell wedge.
+pub fn draw_bubble(buf: &mut Buffer, clip: Rect, (x, y): (u16, u16), lines: &[Line], shown: usize, tint: Rgb, tail: Option<Tail>) {
+    let (bw, bh) = bubble_size(lines);
+    let mut put = |cx: u16, cy: u16, paint: &dyn Fn(&mut Cell)| {
+        if clip.contains((cx, cy).into()) {
+            if let Some(cell) = buf.cell_mut((cx, cy)) {
+                paint(cell);
+            }
+        }
+    };
+    let solid = |cell: &mut Cell| {
+        cell.reset();
+        cell.bg = rgb(BUBBLE_FILL);
+    };
+    let mut remaining = shown;
+    for row in 0..bh {
+        for col in 0..bw {
+            let (top, bottom, left, right) = (row == 0, row == bh - 1, col == 0, col == bw - 1);
+            let edge = match (top, bottom, left, right) {
+                (true, _, true, _) => Some('▗'),
+                (true, _, _, true) => Some('▖'),
+                (true, ..) => Some('▄'),
+                (_, true, true, _) => Some('▝'),
+                (_, true, _, true) => Some('▘'),
+                (_, true, ..) => Some('▀'),
+                (.., true, _) => Some('▐'),
+                (.., true) => Some('▌'),
+                _ => None,
+            };
+            // The shadow takes the outer half of the bottom row and right column.
+            let shadowed = (bottom && !left) || (right && !top);
+            match edge {
+                Some(glyph) if shadowed => put(x + col, y + row, &|cell| {
+                    cell.reset();
+                    cell.set_char(glyph);
+                    cell.fg = rgb(BUBBLE_FILL);
+                    cell.bg = rgb(BUBBLE_SHADOW);
+                }),
+                Some(glyph) => put(x + col, y + row, &|cell| ink_over(cell, glyph, BUBBLE_FILL)),
+                None if col == 1 => put(x + col, y + row, &|cell| {
+                    solid(cell);
+                    cell.set_char('▎');
+                    cell.fg = rgb(tint);
+                }),
+                None => put(x + col, y + row, &solid),
+            }
+        }
+        if row == 0 || row == bh - 1 {
+            continue;
+        }
+        for (i, (c, code)) in lines[(row - 1) as usize].iter().enumerate() {
+            if remaining == 0 {
+                break;
+            }
+            remaining -= 1;
+            put(x + 2 + i as u16, y + row, &|cell| {
+                cell.set_char(*c);
+                cell.fg = rgb(if *code { CODE_TEXT } else { BUBBLE_TEXT });
+                cell.bg = rgb(if *code { CODE_FILL } else { BUBBLE_FILL });
+            });
+        }
+    }
+    let wedge = |near: u16, mid: u16, far: u16, glyphs: (char, char), row: u16, put: &mut dyn FnMut(u16, u16, &dyn Fn(&mut Cell))| {
+        put(near, y + 1 + row, &solid);
+        put(mid, y + 1 + row, &|cell| ink_over(cell, glyphs.0, BUBBLE_FILL));
+        put(far, y + 1 + row, &|cell| ink_over(cell, glyphs.1, BUBBLE_FILL));
+    };
+    match tail {
+        Some(Tail::Left(row)) if x >= 2 => wedge(x, x - 1, x - 2, ('▟', '▗'), row.min(bh - 3), &mut put),
+        Some(Tail::Right(row)) => wedge(x + bw - 1, x + bw, x + bw + 1, ('▙', '▖'), row.min(bh - 3), &mut put),
+        _ => {}
+    }
+}
+
+/// Screen rows covered by something `h` pixels tall with its top at pixel `y`, allowing
+/// for a pixel of bob above.
+fn rows_at(y: f32, h: u16) -> std::ops::RangeInclusive<u16> {
+    let top = (y as u16).saturating_sub(1) / 2;
+    top..=(y as u16 + h - 1) / 2
 }
 
 fn approach(pos: &mut f32, target: f32, max: f32) {
@@ -174,6 +364,7 @@ impl Avatar {
             flash: 0,
             home: None,
             primary_free_checks: 0,
+            settled: false,
         }
     }
 
@@ -189,13 +380,14 @@ impl Avatar {
         &self.set
     }
 
+    /// Width in columns, height in pixels.
     fn size(&self) -> (u16, u16) {
         (self.form().width, self.form().height)
     }
 
     fn max_pos(&self, area: Rect) -> (f32, f32) {
         let (w, h) = self.size();
-        (area.width.saturating_sub(w) as f32, area.height.saturating_sub(h) as f32)
+        (area.width.saturating_sub(w) as f32, (area.height * 2).saturating_sub(h) as f32)
     }
 
     /// Top-left corner that puts her centre at the given share of the screen.
@@ -203,8 +395,13 @@ impl Avatar {
         let (w, h) = self.size();
         let (max_x, max_y) = self.max_pos(area);
         let x = (area.width as f32 * share.0 - w as f32 / 2.0).round().clamp(0.0, max_x);
-        let y = (area.height as f32 * share.1 - h as f32 / 2.0).round().clamp(0.0, max_y);
+        let y = (area.height as f32 * 2.0 * share.1 - h as f32 / 2.0).round().clamp(0.0, max_y);
         (x, y)
+    }
+
+    /// Rows down from her top to the row her eyes are on.
+    fn eye_row(&self) -> u16 {
+        self.form().face.as_ref().map_or(0, |(_, _, y)| (y + 1) / 2)
     }
 
     fn set_form(&mut self, form: usize) {
@@ -215,8 +412,8 @@ impl Avatar {
         let (old_w, old_h) = self.size();
         self.form = form;
         let (w, h) = self.size();
-        self.x = (self.x + (old_w as f32 - w as f32) / 2.0).max(0.0);
-        self.y = (self.y + (old_h as f32 - h as f32) / 2.0).max(0.0);
+        self.x = (self.x + (old_w as f32 - w as f32) / 2.0).round().max(0.0);
+        self.y = (self.y + (old_h as f32 - h as f32) / 2.0).round().max(0.0);
         self.home = None;
         self.flash = FLASH_TICKS;
     }
@@ -270,26 +467,32 @@ impl Avatar {
             self.state = State::Attention;
         }
         self.mood = mood;
-        let width = BUBBLE_TEXT_WIDTH.min(area.width.saturating_sub(4) as usize).max(8);
+        let width = BUBBLE_TEXT_WIDTH.min(area.width.saturating_sub(self.size().0 + 8) as usize).max(8);
         let lines = wrap(text, width);
-        let total: usize = lines.iter().map(|l| l.chars().count()).sum();
+        let total: usize = lines.iter().map(Vec::len).sum();
         // Stay up for three seconds plus reading time (20 ticks per second).
         let hold = 60 + (total as u32 * 3) / 2;
         self.bubble = Some(Bubble { lines, total, shown: 0, hold, open: false });
+    }
+
+    /// How many rows below her top the bubble starts: one above her eyes, so the tail
+    /// points at her face.
+    fn bubble_offset(&self) -> u16 {
+        self.eye_row().saturating_sub(1)
     }
 
     /// Where she speaks from: on the roomier side of the row the player is typing on,
     /// with room for the bubble, and away from the newest output just above that row.
     fn speaking_spot(&self, area: Rect, cursor_row: u16) -> (f32, f32) {
         let (_, h) = self.size();
-        let bubble_h = self.bubble.as_ref().map_or(0, |b| b.lines.len() as u16 + 2);
-        let block = h.max(bubble_h);
+        let bubble_h = self.bubble.as_ref().map_or(0, |b| bubble_size(&b.lines).1);
+        let block = h.max((self.bubble_offset() + bubble_h) * 2);
         let (x, high) = self.corner_for(area, (SPEAK_X, 0.2));
         let (_, max_y) = self.max_pos(area);
         let y = if cursor_row >= area.height / 2 {
-            high.min(cursor_row.saturating_sub(block + 1) as f32)
+            high.min((cursor_row * 2).saturating_sub(block + 2) as f32)
         } else {
-            ((cursor_row + 2) as f32).min(area.height.saturating_sub(block) as f32)
+            ((cursor_row * 2 + 4) as f32).min((area.height * 2).saturating_sub(block) as f32)
         };
         (x, y.clamp(0.0, max_y))
     }
@@ -309,12 +512,13 @@ impl Avatar {
         let primary = self.corner_for(area, HOME);
         let (max_x, max_y) = self.max_pos(area);
         let clear = |(x, y): (f32, f32)| {
-            let (x0, y0) = (x as u16, y as u16);
-            if x > max_x || y > max_y || (y0..y0 + h).contains(&cursor_row) {
+            let rows = rows_at(y, h);
+            if x > max_x || y > max_y || rows.contains(&cursor_row) {
                 return false;
             }
+            let x0 = x as u16;
             let columns = x0.saturating_sub(1)..(x0 + w + 1).min(area.width);
-            (y0..y0 + h).all(|row| columns.clone().all(|column| !occupied(column, row)))
+            rows.clone().all(|row| columns.clone().all(|column| !occupied(column, row)))
         };
         let primary_clear = clear(primary);
         self.primary_free_checks = if primary_clear { self.primary_free_checks + 1 } else { 0 };
@@ -332,11 +536,12 @@ impl Avatar {
                 return;
             }
         }
-        let mut rows: Vec<u16> = (0..=max_y as u16).collect();
-        rows.sort_by_key(|row| (*row as i32 - primary.1 as i32).abs());
+        // Other spots sit on whole rows, so a sidestep doesn't leave her straddling text.
+        let mut spots: Vec<f32> = (0..=max_y as u16).step_by(2).map(f32::from).collect();
+        spots.sort_by_key(|y| (*y - primary.1).abs() as i32);
         let spot = [primary.0, max_x]
             .into_iter()
-            .flat_map(|x| rows.iter().map(move |row| (x, *row as f32)))
+            .flat_map(|x| spots.iter().map(move |y| (x, *y)))
             .find(|spot| clear(*spot));
         self.home = Some(spot.unwrap_or(primary));
     }
@@ -360,11 +565,18 @@ impl Avatar {
             _ => (self.home.unwrap_or_else(|| self.corner_for(area, HOME)), CRUISE),
         };
         approach(&mut self.x, target.0, speed);
-        approach(&mut self.y, target.1, speed / 2.0);
+        approach(&mut self.y, target.1, speed);
         let (max_x, max_y) = self.max_pos(area);
         self.x = self.x.clamp(0.0, max_x);
         self.y = self.y.clamp(0.0, max_y);
         let arrived = (self.x - target.0.min(max_x)).abs() < 0.5 && (self.y - target.1.min(max_y)).abs() < 0.5;
+        if !arrived {
+            self.settled = false;
+        } else if !self.settled {
+            // Start each bob at rest, so arriving never looks like a hop.
+            self.settled = true;
+            self.tick -= self.tick % (BOB_TICKS * 2);
+        }
 
         match self.state {
             // She only swings near the turn; stopping dead on it would look like a pause.
@@ -394,9 +606,26 @@ impl Avatar {
         }
     }
 
+    /// Pixels to lift her by: a slow one-pixel bob while she rests.
+    fn bob(&self) -> i32 {
+        if self.settled && (self.tick / BOB_TICKS) % 2 == 1 { -1 } else { 0 }
+    }
+
+    /// Her top-left corner on screen: column and pixel row.
+    fn placed(&self, area: Rect) -> (u16, i32) {
+        let (w, h) = self.size();
+        let x = area.x + (self.x.round() as u16).min(area.width - w);
+        let max_y = (area.height * 2 - h) as i32;
+        let mut y = (self.y.round() as i32).min(max_y) + self.bob();
+        if y < 0 {
+            y = 1; // At the very top she bobs down instead.
+        }
+        (x, area.y as i32 * 2 + y.min(max_y))
+    }
+
     pub fn render(&self, buf: &mut Buffer, area: Rect) {
         let (w, h) = self.size();
-        if self.state == State::Hidden || area.width < w || area.height < h {
+        if self.state == State::Hidden || area.width < w || area.height * 2 < h {
             return;
         }
         let speaking = self.bubble.as_ref().is_some_and(|b| b.open);
@@ -408,75 +637,42 @@ impl Avatar {
         } else {
             None
         };
-        let look = self.set.look(self.mood.name(), overlay);
-        let tint = if self.flash > 0 && self.flash % 4 < 2 { Color::White } else { look.tint };
-        let x0 = area.x + (self.x.round() as u16).min(area.width - w);
-        let y0 = area.y + (self.y.round() as u16).min(area.height - h);
-        draw_form(buf, area, self.form(), look, self.tick, x0, y0, sprite_style(tint));
+        let mut picture = self.set.picture(self.form(), self.tick, self.mood.name(), overlay);
+        if self.flash > 0 && self.flash % 4 < 2 {
+            picture.blend((255, 255, 255), 0.6);
+        }
+        let tint = self.set.tint(self.mood.name(), overlay);
+        let (x0, py0) = self.placed(area);
+
+        // The bubble goes down first, so she is drawn over its tail and never under it.
+        if let Some(bubble) = self.bubble.as_ref().filter(|b| b.open) {
+            let (bw, bh) = bubble_size(&bubble.lines);
+            if bw + 2 <= area.width && bh <= area.height {
+                // Measured from where she rests, so the bubble holds still while she bobs.
+                let rest_row = area.y + (self.y.round() as u16).min(area.height * 2 - h) / 2;
+                let on_right_half = x0 + w / 2 > area.x + area.width / 2;
+                let (bx, side) = if on_right_half {
+                    (x0.saturating_sub(bw + 2).max(area.x), Tail::Right as fn(u16) -> Tail)
+                } else {
+                    ((x0 + w + 2).min(area.right() - bw), Tail::Left as fn(u16) -> Tail)
+                };
+                let by = (rest_row + self.bubble_offset()).min(area.bottom() - bh);
+                let eyes = rest_row + self.eye_row();
+                let tail = side(eyes.saturating_sub(by + 1));
+                draw_bubble(buf, area, (bx, by), &bubble.lines, bubble.shown, self.set.tint(self.mood.name(), None), Some(tail));
+            }
+        }
+
+        draw_image(buf, area, &picture, x0 as i32, py0);
 
         if pondering {
-            // Three dots that fill in one at a time, beside her head.
-            let dots = (self.tick / 5 % 4) as u16;
-            let left = if x0 + w + 4 <= area.right() { x0 + w + 1 } else { x0.saturating_sub(4) };
-            for i in 0..dots {
-                if let Some(cell) = buf.cell_mut((left + i, y0)) {
-                    cell.reset();
-                    cell.set_char('·').set_style(sprite_style(look.tint));
-                }
-            }
-        }
-
-        let Some(bubble) = self.bubble.as_ref().filter(|b| b.open) else { return };
-        let text_width = bubble.lines.iter().map(|l| l.chars().count()).max().unwrap_or(0) as u16;
-        let (bw, bh) = (text_width + 4, bubble.lines.len() as u16 + 2);
-        if bw > area.width || bh > area.height {
-            return;
-        }
-        let on_right_half = x0 + w / 2 > area.x + area.width / 2;
-        let bx = if on_right_half {
-            x0.saturating_sub(bw + 1).max(area.x)
-        } else {
-            (x0 + w + 1).min(area.x + area.width - bw)
-        };
-        let by = y0.min(area.y + area.height - bh);
-        let box_style = Style::new().fg(Color::Rgb(235, 235, 245)).bg(Color::Rgb(38, 40, 58));
-        let border = box_style.fg(look.tint);
-
-        let mut remaining = bubble.shown;
-        for row in 0..bh {
-            for col in 0..bw {
-                let Some(cell) = buf.cell_mut((bx + col, by + row)) else { continue };
-                cell.reset();
-                let edge_row = row == 0 || row == bh - 1;
-                let edge_col = col == 0 || col == bw - 1;
-                let (ch, st) = match (edge_row, edge_col) {
-                    (true, true) => (
-                        match (row == 0, col == 0) {
-                            (true, true) => '╭',
-                            (true, false) => '╮',
-                            (false, true) => '╰',
-                            (false, false) => '╯',
-                        },
-                        border,
-                    ),
-                    (true, false) => ('─', border),
-                    (false, true) => ('│', border),
-                    (false, false) => (' ', box_style),
-                };
-                cell.set_char(ch).set_style(st);
-            }
-            if row > 0 && row < bh - 1 {
-                let line = &bubble.lines[(row - 1) as usize];
-                for (i, ch) in line.chars().enumerate() {
-                    if remaining == 0 {
-                        break;
-                    }
-                    remaining -= 1;
-                    if let Some(cell) = buf.cell_mut((bx + 2 + i as u16, by + row)) {
-                        cell.set_char(ch).set_style(box_style);
-                    }
-                }
-            }
+            // Three pixels that light one at a time beside her head.
+            let lit = (self.tick / 5 % 4) as usize;
+            let dim = mix(tint, (0, 0, 0), 0.55);
+            let px = (0..5).map(|i| (i % 2 == 0).then(|| if i / 2 < lit { tint } else { dim })).collect();
+            let dots = Image { width: 5, height: 1, px };
+            let left = if x0 + w + 6 <= area.right() { x0 as i32 + w as i32 + 1 } else { x0 as i32 - 6 };
+            draw_image(buf, area, &dots, left, py0 + 2);
         }
     }
 }
@@ -487,6 +683,8 @@ mod tests {
     use crate::sprites;
 
     const AREA: Rect = Rect { x: 0, y: 0, width: 80, height: 24 };
+    const RED: Rgb = (255, 0, 0);
+    const SMALL: Rect = Rect { x: 0, y: 0, width: 4, height: 3 };
 
     fn avatar() -> Avatar {
         Avatar::new(sprites::parse(sprites::EMBEDDED).unwrap())
@@ -497,48 +695,143 @@ mod tests {
             avatar.update(AREA, cursor_row, occupied);
             let (w, h) = avatar.size();
             assert!(avatar.x >= 0.0 && avatar.x + w as f32 <= 80.0, "x = {}", avatar.x);
-            assert!(avatar.y >= 0.0 && avatar.y + h as f32 <= 24.0, "y = {}", avatar.y);
+            assert!(avatar.y >= 0.0 && avatar.y + h as f32 <= 48.0, "y = {}", avatar.y);
         }
+    }
+
+    fn text(line: &Line) -> String {
+        line.iter().map(|(c, _)| c).collect()
+    }
+
+    fn code(line: &Line) -> String {
+        line.iter().map(|(c, code)| if *code { '^' } else { *c }).collect()
+    }
+
+    /// A screen of '#' with a blue background, except one reversed cell at (1, 0).
+    fn backdrop() -> Buffer {
+        let mut buf = Buffer::empty(Rect::new(0, 0, 4, 3));
+        for cell in buf.content.iter_mut() {
+            cell.set_char('#');
+            cell.fg = Color::White;
+            cell.bg = Color::Blue;
+            cell.modifier = Modifier::UNDERLINED;
+        }
+        let reversed = buf.cell_mut((1, 0)).unwrap();
+        reversed.fg = Color::Reset;
+        reversed.modifier = Modifier::REVERSED;
+        buf
     }
 
     #[test]
     fn wrap_breaks_on_words_and_splits_long_ones() {
-        assert_eq!(wrap("the quick brown fox", 9), ["the quick", "brown fox"]);
-        assert_eq!(wrap("abcdefghij kl", 4), ["abcd", "efgh", "ij", "kl"]);
+        let lines = |t: &str, w| wrap(t, w).iter().map(text).collect::<Vec<_>>();
+        assert_eq!(lines("the quick brown fox", 9), ["the quick", "brown fox"]);
+        assert_eq!(lines("abcdefghij kl", 4), ["abcd", "efgh", "ij", "kl"]);
         assert!(wrap("   ", 10).is_empty());
     }
 
     #[test]
-    fn sprite_leaves_cells_outside_its_outline_untouched() {
-        let mut buf = Buffer::empty(AREA);
-        for y in 0..24 {
-            for x in 0..80 {
-                buf.cell_mut((x, y)).unwrap().set_char('#');
-            }
-        }
-        let set = sprites::parse(sprites::EMBEDDED).unwrap();
-        let full = set.forms.iter().find(|f| f.name == "full").unwrap();
-        let look = set.look("neutral", None);
-        draw_form(&mut buf, AREA, full, look, 0, 10, 5, sprite_style(look.tint));
-        // Top row is " ▄▀▀▀▀▀▄ ": the corners are outside the outline.
-        assert_eq!(buf.cell((10, 5)).unwrap().symbol(), "#");
-        assert_eq!(buf.cell((11, 5)).unwrap().symbol(), "▄");
-        // Eyes are filled in, and the gap between them is inside the outline, so it is solid.
-        assert_eq!(buf.cell((13, 6)).unwrap().symbol(), "o");
-        assert_eq!(buf.cell((14, 6)).unwrap().symbol(), " ");
-        // Nothing is drawn past the clip edge.
-        draw_form(&mut buf, Rect::new(0, 0, 12, 24), full, look, 0, 10, 10, sprite_style(look.tint));
-        assert_eq!(buf.cell((12, 11)).unwrap().symbol(), "#");
+    fn backticks_mark_code_and_are_not_shown() {
+        assert_eq!(code(&spans("try `ls -la` now")), "try ^^^^^^ now");
+        assert_eq!(text(&spans("try `ls -la` now")), "try ls -la now");
+        // An unpaired backtick is just a character.
+        assert_eq!(code(&spans("a `b` c`d")), "a ^ c`d");
+        assert_eq!(code(&spans("`x`,")), "^,");
     }
 
     #[test]
-    fn she_appears_at_home_and_stays_put() {
+    fn wrap_keeps_code_spans_whole_unless_they_are_too_long() {
+        let lines = |t: &str, w| wrap(t, w).iter().map(code).collect::<Vec<_>>();
+        // `ls -la` would fit after "use" by length of words, but not whole: it moves down.
+        assert_eq!(lines("now use `ls -la` here", 10), ["now use", "^^^^^^", "here"]);
+        assert_eq!(text(&wrap("now use `ls -la` here", 10)[1]), "ls -la");
+        // Punctuation sticks to the span it follows.
+        assert_eq!(lines("see `man ls`.", 20), ["see ^^^^^^."]);
+        // A span longer than the line breaks at its own spaces where it can.
+        let long = wrap("run `find / -name core -delete` ok", 12);
+        assert_eq!(long.iter().map(text).collect::<Vec<_>>(), ["run", "find / -name", "core -delete", "ok"]);
+        assert!(long[1].iter().all(|(_, c)| *c));
+        // And mid-word when it has no spaces.
+        assert_eq!(lines("`abcdefgh`", 3), ["^^^", "^^^", "^^"]);
+    }
+
+    #[test]
+    fn see_through_halves_show_the_background_underneath() {
+        let mut buf = backdrop();
+        let px = vec![Some(RED), Some(RED), None, None, Some(RED), None, Some(RED), None];
+        let image = Image { width: 4, height: 2, px };
+        draw_image(&mut buf, SMALL, &image, 0, 0);
+        // Both halves opaque: upper half block with a colour for each half.
+        let both = buf.cell((0, 0)).unwrap();
+        assert_eq!((both.symbol(), both.fg, both.bg), ("▀", rgb(RED), rgb(RED)));
+        // Top only, over a reversed cell: still reversed, ink in the background slot, so
+        // the default colour that shows as its background is kept exactly.
+        let rev = buf.cell((1, 0)).unwrap();
+        assert_eq!((rev.symbol(), rev.fg, rev.bg, rev.modifier), ("▀", Color::Reset, rgb(RED), Modifier::REVERSED));
+        // Bottom only: lower half block over the cell's own background, no underline.
+        let low = buf.cell((2, 0)).unwrap();
+        assert_eq!((low.symbol(), low.fg, low.bg, low.modifier), ("▄", rgb(RED), Color::Blue, Modifier::empty()));
+        // Both see-through: untouched, glyph and all.
+        let untouched = buf.cell((3, 0)).unwrap();
+        assert_eq!((untouched.symbol(), untouched.modifier), ("#", Modifier::UNDERLINED));
+    }
+
+    #[test]
+    fn odd_pixel_rows_straddle_cells() {
+        let mut buf = backdrop();
+        let image = Image { width: 1, height: 2, px: vec![Some(RED), Some((0, 255, 0))] };
+        draw_image(&mut buf, SMALL, &image, 0, 1);
+        let first = buf.cell((0, 0)).unwrap();
+        assert_eq!((first.symbol(), first.fg, first.bg), ("▄", rgb(RED), Color::Blue));
+        let second = buf.cell((0, 1)).unwrap();
+        assert_eq!((second.symbol(), second.fg, second.bg), ("▀", Color::Rgb(0, 255, 0), Color::Blue));
+        // Off the top and the side is clipped, not wrapped round.
+        let mut buf = backdrop();
+        draw_image(&mut buf, SMALL, &image, -1, -1);
+        draw_image(&mut buf, SMALL, &image, 3, -1);
+        assert_eq!(buf.cell((0, 0)).unwrap().symbol(), "#");
+        assert_eq!(buf.cell((3, 0)).unwrap().symbol(), "▀");
+    }
+
+    #[test]
+    fn bubble_shows_code_in_its_own_colours_without_backticks() {
+        let wide = Rect::new(0, 0, 30, 6);
+        let mut buf = Buffer::empty(wide);
+        let lines = wrap("try `ls` now", 20);
+        draw_bubble(&mut buf, wide, (3, 1), &lines, 100, RED, Some(Tail::Left(0)));
+        let row: String = (5..15).map(|x| buf.cell((x, 2)).unwrap().symbol().to_string()).collect();
+        assert_eq!(row.trim_end(), "try ls now");
+        assert_eq!(buf.cell((9, 2)).unwrap().fg, rgb(CODE_TEXT));
+        assert_eq!(buf.cell((5, 2)).unwrap().fg, rgb(BUBBLE_TEXT));
+        assert_eq!(buf.cell((4, 2)).unwrap().fg, rgb(RED)); // the tint bar
+        assert_eq!(buf.cell((3, 1)).unwrap().symbol(), "▗");
+        assert_eq!(buf.cell((1, 2)).unwrap().symbol(), "▗"); // the tail's tip
+        // Half-shown: the typewriter stops part way.
+        let mut buf = Buffer::empty(wide);
+        draw_bubble(&mut buf, wide, (3, 1), &lines, 5, RED, None);
+        assert_eq!(buf.cell((9, 2)).unwrap().symbol(), "l");
+        assert_eq!(buf.cell((10, 2)).unwrap().symbol(), " ");
+    }
+
+    #[test]
+    fn she_appears_at_home_and_bobs_in_place() {
         let mut avatar = avatar();
         avatar.appear(AREA);
         run(&mut avatar, 400, 23, &|_, _| false);
         assert_eq!(avatar.state(), State::Idle);
-        // The spark is one cell, so its corner is its centre: 3/4 across, 1/4 down.
-        assert_eq!((avatar.x, avatar.y), (60.0, 6.0));
+        let (w, h) = avatar.size();
+        // Her centre is 3/4 across and 1/4 down.
+        assert_eq!(avatar.x + w as f32 / 2.0, 60.0 + (w % 2) as f32 / 2.0);
+        assert!((avatar.y + h as f32 / 2.0 - 12.0).abs() <= 0.5, "y = {}", avatar.y);
+        // She bobs by one pixel, half a row, without moving her resting place.
+        let tops: std::collections::BTreeSet<i32> = (0..BOB_TICKS * 3)
+            .map(|_| {
+                run(&mut avatar, 1, 23, &|_, _| false);
+                avatar.placed(AREA).1
+            })
+            .collect();
+        assert_eq!(tops.len(), 2);
+        assert_eq!(tops.last().unwrap() - tops.first().unwrap(), 1);
     }
 
     #[test]
@@ -550,9 +843,11 @@ mod tests {
         assert_eq!(avatar.form().name, "wisp");
         let mut leftmost = f32::MAX;
         let mut spoke_at = None;
+        let mut half_rows = false;
         for tick in 0..600 {
             run(&mut avatar, 1, 23, &|_, _| false);
             leftmost = leftmost.min(avatar.x);
+            half_rows |= avatar.y.round() as i32 % 2 == 1;
             if spoke_at.is_none() && avatar.bubble.as_ref().is_some_and(|b| b.open) {
                 spoke_at = Some((tick, avatar.x, avatar.y));
             }
@@ -561,7 +856,9 @@ mod tests {
         assert!(leftmost < 16.0, "leftmost = {leftmost}");
         let (tick, x, y) = spoke_at.expect("the bubble opened");
         assert!(tick < 30, "bubble opened at tick {tick}");
-        assert!(x < 40.0 && y + 3.0 < 23.0);
+        assert!(x < 40.0 && y / 2.0 + 3.0 < 23.0);
+        // She travelled through half rows, not only whole ones.
+        assert!(half_rows);
         // And she ended up back home with nothing to say.
         assert_eq!(avatar.state(), State::Idle);
         assert!(avatar.bubble.is_none());
@@ -589,10 +886,10 @@ mod tests {
         let home = avatar.corner_for(AREA, HOME);
         assert_eq!((avatar.x, avatar.y), home);
 
-        // Text fills rows 0 to 11 across the whole width.
-        let text = |_: u16, row: u16| row < 12;
+        // Text fills rows 0 to 7 across the whole width.
+        let text = |_: u16, row: u16| row < 8;
         run(&mut avatar, 200, 23, &text);
-        assert!(avatar.y >= 12.0, "y = {}", avatar.y);
+        assert!(*rows_at(avatar.y, avatar.size().1).start() >= 8, "y = {}", avatar.y);
         assert_eq!(avatar.x, home.0);
 
         run(&mut avatar, 300, 23, &|_, _| false);
@@ -605,7 +902,29 @@ mod tests {
         avatar.pin_form(avatar.set.forms.iter().position(|f| f.name == "full"));
         avatar.say("first", Mood::Neutral, AREA);
         run(&mut avatar, 600, 5, &|_, _| false);
-        let rows = avatar.y as u16..avatar.y as u16 + 5;
-        assert!(!rows.contains(&5), "resting on rows {rows:?}");
+        // Wherever she rests, bobbing included, she stays off the typing row.
+        for _ in 0..BOB_TICKS * 2 {
+            run(&mut avatar, 1, 5, &|_, _| false);
+            let (_, top) = avatar.placed(AREA);
+            let rows = top / 2..=(top + avatar.size().1 as i32 - 1) / 2;
+            assert!(!rows.contains(&5), "resting on rows {rows:?}");
+        }
+    }
+
+    #[test]
+    fn the_bubble_points_at_her_and_covers_neither_her_nor_the_typing_row() {
+        let mut avatar = avatar();
+        avatar.pin_form(avatar.set.forms.iter().position(|f| f.name == "full"));
+        avatar.spoken = 5;
+        avatar.appear(AREA);
+        avatar.say("a longer line, so that the bubble wraps onto `three` or more rows of text", Mood::Smug, AREA);
+        run(&mut avatar, 40, 23, &|_, _| false);
+        assert!(avatar.bubble.as_ref().is_some_and(|b| b.open));
+        let mut buf = Buffer::empty(AREA);
+        avatar.render(&mut buf, AREA);
+        let row = |y: u16| (0..80).map(|x| buf.cell((x, y)).unwrap().symbol().to_string()).collect::<String>();
+        assert!(row(23).trim().is_empty(), "typing row: {}", row(23));
+        let tip = (0..24).find(|y| row(*y).contains('▗') && row(*y).contains('▟'));
+        assert!(tip.is_some(), "no tail drawn");
     }
 }

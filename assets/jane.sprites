@@ -1,19 +1,53 @@
 # Jane's sprites. Edit by hand; `cargo run -- gallery` shows them and reloads on 'r'.
 #
+# Everything is pixel art. Each screen cell holds two pixels, one above the other, so a
+# form 14 pixels wide and 18 tall takes 14 columns and 9 rows. Pixels come out about square.
+#
 # A line starting with '#' is a comment. Blank lines are ignored.
-# In a frame: 1 = left eye, 2 = right eye, 3 = mouth.
-# On each row, cells left of the first mark and right of the last are see-through;
-# cells between them are solid. Frames of one form are separated by a line of '---'.
+#
+# [palette]       key colour. A key is one character; '.' and ' ' are always see-through,
+#                 and '#' and '[' can't be keys (they start comments and sections).
+# [moods]         name tint [key=colour ...]. The five moods (neutral curious amused smug
+#                 alarmed) and two overlays (blink, thinking). The tint colours her bubble's
+#                 accent bar; key=colour recolours palette keys while the mood is on. An
+#                 overlay's '=' keeps the mood's tint.
+# [growth]        form count: the form she takes once she has spoken that many lines.
+# [form NAME]     'ticks N' (screen ticks per frame, 20 to a second), optionally
+#                 'face SET X Y' (wear face set SET with its top-left at pixel X,Y), then
+#                 rows of pixels. Frames are separated by a line of '---'.
+# [face SET MOOD] A patch laid over every form that wears SET: one for each mood, and
+#                 optionally blink and thinking, which go over the mood's patch. In a patch
+#                 '.' keeps whatever is underneath, so a blink only redraws the eyes.
 
-[faces]
-# name     left right mouth  colour      ('=' keeps the current mood's glyph)
-neutral    o    o     ▿      #78dcff
-curious    o    O     ▵      #78dcff
-amused     ^    ^     ▿      #ffd778
-smug       ¬    ¬     ▿      #78dcff
-alarmed    O    O     ▵      #ff8282
-blink      -    -     =
-thinking   ·    ·     ─      #b4a0ff
+[palette]
+o #1b2152
+d #2b4597
+n #2f78bb
+m #3eaedb
+l #7fdff0
+h #d6fff6
+r #8f84ee
+w #ffffff
+e #0b0f2e
+i #4f7dff
+p #141a40
+t #ff7e9c
+b #ff8fb3
+c #b2ffd9
+C #4fc79a
+g #3a86c0
+f #26508f
+s #1c3466
+
+[moods]
+# name     tint      palette changes
+neutral    #78dcff
+curious    #8ff0d0
+amused     #ffd36e   c=#ffe39a C=#e0a640
+smug       #c9a6ff   c=#dcc6ff C=#9a7ad8
+alarmed    #ff7f7f   c=#ffa0a0 C=#d04a5a
+blink      =
+thinking   #b49cff   c=#cdbbff C=#7e64d8
 
 [growth]
 # form     shown once she has spoken this many times
@@ -22,136 +56,448 @@ wisp       1
 sketch     3
 full       5
 
+# A cursor of light, flickering, with a faint halo.
 [form spark]
-ticks 5
-·
+ticks 3
+.s.
+scs
+scs
+.s.
 ---
-∙
+...
+.c.
+.C.
+...
 ---
-•
+.f.
+fcf
+fcf
+.f.
 ---
-∙
+.s.
+scs
+sCs
+.s.
+---
+...
+.C.
+.s.
+...
+---
+.f.
+fcf
+fcf
+.f.
+---
+.s.
+scs
+scs
+.s.
 
+# She comes into focus like a picture loading: a spark, then static in roughly her shape,
+# then a coarse mosaic of her (two pixels to a block) with her eyes already sharp, then
+# her full self.
+
+# Barely there: a shimmer of static, two glints, the cursor above.
 [form wisp]
-ticks 6
-1 2
- ·
+ticks 4
+face wisp 3 8
+........cc
+........CC
+..........
+...f......
+..s..fsg..
+..sf.fffs.
+..f.s..f.f
+gs.sf..fs.
+.f..s..sf.
+..f.fs....
+...f......
+....s.f...
+....f.....
+..........
+..........
 ---
-1 2
-·
+........cc
+........CC
+..........
+....f.....
+...fff.f..
+.fff.fsf..
+.fsfg.....
+.ss.gssfg.
+g.fgfgf..s
+..ss.f....
+..gggf....
+....f.....
+....f.....
+.s........
+..........
 ---
-1 2
- ·
+..........
+..........
+..........
+...f.f....
+..s..g....
+...sff....
+..fsf...ff
+s.s.sf.ff.
+.s.s....s.
+.s...f....
+...s.ss...
+....fg....
+...sf.....
+..........
+..........
 ---
-1 2
-  ·
+..........
+..........
+..........
+..........
+.ff.fs..f.
+.ff.gfff..
+fs..s.s.f.
+...sfff...
+..fsfsff.f
+...gs.....
+...fs.s...
+...s.gs...
+..f.......
+..........
+..........
 
+[face wisp neutral]
+h..h
+[face wisp curious]
+h..w
+[face wisp amused]
+l..l
+[face wisp smug]
+g..g
+[face wisp alarmed]
+w..w
+[face wisp blink]
+f..f
+[face wisp thinking]
+.h..h
+
+# A rough form: her full self at half the resolution, but the eyes have come through.
 [form sketch]
-ticks 6
-╭┄┄┄╮
-┆1 2┆
-╰┄3┄╯
-  ·
+ticks 8
+face full 2 6
+..........cc..
+..........CC..
+.....dddd.....
+....dddddd....
+...hhhllllm...
+..hhhhllllmm..
+.dllllmmmmmmd.
+ddllllmmmmmmdd
+ddmmmmmmmmmmdd
+ddmmmmmmmmmmdd
+ddmmmmmmmmnndd
+.dmmmmmmmmnnd.
+..ddnnnnnnrr..
+..ddnnnnnnr...
+..ddddnndd....
+..ddddnnd.....
+..dd..........
+..............
 ---
-╭┄┄┄╮
-┆1 2┆
-╰┄3┄╯
- ·
+..........cc..
+..........CC..
+.....dddd.....
+....dddddd....
+...hhhllllm...
+..hhhhllllmm..
+.dllllmmmmmmd.
+ddllllmmmmmmdd
+ddmmmmmmmmmmdd
+ddmmmmmmmmmmdd
+ddmmmmmmmmnndd
+.dmmmmmmmmnnd.
+..ddnnnnnnrr..
+..ddnnnnnnr...
+..ddddnndd....
+..ddddnnd.....
+....dd........
+....d.........
 ---
-╭┄┄┄╮
-┆1 2┆
-╰┄3┄╯
-  ·
+..............
+..............
+.....dddd.....
+....dddddd....
+...hhhllllm...
+..hhhhllllmm..
+.dllllmmmmmmd.
+ddllllmmmmmmdd
+ddmmmmmmmmmmdd
+ddmmmmmmmmmmdd
+ddmmmmmmmmnndd
+.dmmmmmmmmnnd.
+..ddnnnnnnrr..
+..ddnnnnnnr...
+..ddddnndd....
+..ddddnnd.....
+..dd..........
+..............
 ---
-╭┄┄┄╮
-┆1 2┆
-╰┄3┄╯
-   ·
+..............
+..............
+.....dddd.....
+....dddddd....
+...hhhllllm...
+..hhhhllllmm..
+.dllllmmmmmmd.
+ddllllmmmmmmdd
+ddmmmmmmmmmmdd
+ddmmmmmmmmmmdd
+ddmmmmmmmmnndd
+.dmmmmmmmmnnd.
+..ddnnnnnnrr..
+..ddnnnnnnr...
+..ddddnndd....
+..ddddnnd.....
+....dd........
+....d.........
 
+# Her full self: a drop of phosphor light, lit from the upper left, with a lilac rim on her
+# shadow side and a tail that sways. The cursor that was her first spark blinks above her.
 [form full]
-ticks 7
- ▄▀▀▀▀▀▄
-█  1 2  █
-█   3   █
- ▀▄▄▄▄▄▀
-   · ·
+ticks 8
+face full 2 6
+...........cc.
+...........CC.
+..............
+....oooooo....
+..oohhllllmo..
+.ohhllllmmmno.
+.ohlllmmmmmno.
+ohlmmmmmmmmnno
+olmmmmmmmmmnno
+olmmmmmmmmmnro
+onmmmmmmmmnnro
+.onmmmmmmnnro.
+.odnnmmnnnrro.
+..oddnnnnroo..
+...oddnnoo....
+...odno.......
+..odo.........
+..o...........
 ---
- ▄▀▀▀▀▀▄
-█  1 2  █
-█   3   █
- ▀▄▄▄▄▄▀
-  ·   ·
+...........cc.
+...........CC.
+..............
+....oooooo....
+..oohhllllmo..
+.ohhllllmmmno.
+.ohlllmmmmmno.
+ohlmmmmmmmmnno
+olmmmmmmmmmnno
+olmmmmmmmmmnro
+onmmmmmmmmnnro
+.onmmmmmmnnro.
+.odnnmmnnnrro.
+..oddnnnnroo..
+...oddnnoo....
+....odno......
+...odo........
+...o..........
 ---
- ▄▀▀▀▀▀▄
-█  1 2  █
-█   3   █
- ▀▄▄▄▄▄▀
-   · ·
+..............
+..............
+..............
+....oooooo....
+..oohhllllmo..
+.ohhllllmmmno.
+.ohlllmmmmmno.
+ohlmmmmmmmmnno
+olmmmmmmmmmnno
+olmmmmmmmmmnro
+onmmmmmmmmnnro
+.onmmmmmmnnro.
+.odnnmmnnnrro.
+..oddnnnnroo..
+...oddnnoo....
+...odno.......
+..odo.........
+.o............
 ---
- ▄▀▀▀▀▀▄
-█  1 2  █
-█   3   █
- ▀▄▄▄▄▄▀
-    ·
+..............
+..............
+..............
+....oooooo....
+..oohhllllmo..
+.ohhllllmmmno.
+.ohlllmmmmmno.
+ohlmmmmmmmmnno
+olmmmmmmmmmnno
+olmmmmmmmmmnro
+onmmmmmmmmnnro
+.onmmmmmmnnro.
+.odnnmmnnnrro.
+..oddnnnnroo..
+...oddnnoo....
+....odno......
+...odo........
+..o...........
+
+[face full neutral]
+..........
+.we...we..
+.ee...ee..
+.ei...ei..
+..........
+....pp....
+[face full curious]
+......nn..
+.we...we..
+.ee...ee..
+.ei...ee..
+..........
+.....p....
+[face full amused]
+..........
+.ee...ee..
+e..e.e..e.
+b......b..
+...pppp...
+....tt....
+[face full smug]
+..........
+.nn...nn..
+.we...we..
+.ei...ei..
+.......p..
+....ppp...
+[face full alarmed]
+.n.....n..
+.ww...ww..
+.we...we..
+.ww...ww..
+....pp....
+....pt....
+[face full blink]
+..........
+.mm...mm..
+.mm...mm..
+.ee...ee..
+[face full thinking]
+..........
+.ew...ew..
+.ee...ee..
+.mm...mm..
+..........
+....mppp..
 
 # Candidates below are not in [growth]; they only show in the gallery.
 
-[form full-crown]
-ticks 7
-    ·
- ▄▀▀▀▀▀▄
-█  1 2  █
-█   3   █
- ▀▄▄▄▄▄▀
-   · ·
+# Rounder and smaller: an orb with no tail, the cursor floating over her like a thought.
+[form full-round]
+ticks 8
+face full 2 5
+.........cc.
+.........CC.
+............
+...oooooo...
+.oohhlllmoo.
+ohhllmmmmmno
+ohlmmmmmmmno
+olmmmmmmmmro
+olmmmmmmmnro
+onmmmmmmmnro
+onnmmmmmnnro
+.onnnmmnnro.
+..oonnnnoo..
+....oooo....
 ---
-    •
- ▄▀▀▀▀▀▄
-█  1 2  █
-█   3   █
- ▀▄▄▄▄▄▀
-  ·   ·
+.........cc.
+.........CC.
+............
+...oooooo...
+.oohhlllmoo.
+ohhllmmmmmno
+ohlmmmmmmmno
+olmmmmmmmmro
+olmmmmmmmnro
+onmmmmmmmnro
+onnmmmmmnnro
+.onnnmmnnro.
+..oonnnnoo..
+....oooo....
 ---
-    ·
- ▄▀▀▀▀▀▄
-█  1 2  █
-█   3   █
- ▀▄▄▄▄▄▀
-   · ·
+............
+............
+............
+...oooooo...
+.oohhlllmoo.
+ohhllmmmmmno
+ohlmmmmmmmno
+olmmmmmmmmro
+olmmmmmmmnro
+onmmmmmmmnro
+onnmmmmmnnro
+.onnnmmnnro.
+..oonnnnoo..
+....oooo....
 ---
-    ∙
- ▄▀▀▀▀▀▄
-█  1 2  █
-█   3   █
- ▀▄▄▄▄▄▀
-    ·
+............
+............
+............
+...oooooo...
+.oohhlllmoo.
+ohhllmmmmmno
+ohlmmmmmmmno
+olmmmmmmmmro
+olmmmmmmmnro
+onmmmmmmmnro
+onnmmmmmnnro
+.onnnmmnnro.
+..oonnnnoo..
+....oooo....
 
-[form large]
-ticks 7
- ▄▀▀▀▀▀▀▀▄
-█         █
-█  1   2  █
-█    3    █
- ▀▄▄▄▄▄▄▄▀
-   ·   ·
+# Taller, with a pointed crown and a long dissolving tail.
+[form full-flame]
+ticks 8
+face full 2 7
+............cc
+............CC
+......oo......
+.....ommo.....
+....ommlloo...
+..oommmlllhoo.
+.ommmmmmlllho.
+.ommmmmmmlllho
+odmmmmmmmmllho
+odmmmmmmmmmlmo
+oddmmmmmmmmmmo
+.oddmmmmmmmmo.
+.oddddmmmmmdo.
+..ooddddddoo..
+....oodddo....
+.....odgo.....
+......og......
+.......g.g....
+......g.......
+........g.....
 ---
- ▄▀▀▀▀▀▀▀▄
-█         █
-█  1   2  █
-█    3    █
- ▀▄▄▄▄▄▄▄▀
-  ·     ·
----
- ▄▀▀▀▀▀▀▀▄
-█         █
-█  1   2  █
-█    3    █
- ▀▄▄▄▄▄▄▄▀
-   ·   ·
----
- ▄▀▀▀▀▀▀▀▄
-█         █
-█  1   2  █
-█    3    █
- ▀▄▄▄▄▄▄▄▀
-     ·
+..............
+..............
+......oo......
+.....ommo.....
+....ommlloo...
+..oommmlllhoo.
+.ommmmmmlllho.
+.ommmmmmmlllho
+odmmmmmmmmllho
+odmmmmmmmmmlmo
+oddmmmmmmmmmmo
+.oddmmmmmmmmo.
+.oddddmmmmmdo.
+..ooddddddoo..
+....oodddo....
+.....odgo.....
+.....go.......
+......g...g...
+........g.....
+.......g......
