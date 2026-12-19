@@ -1,6 +1,9 @@
 //! Jane: the model that watches the player's terminal, reshapes the world and speaks.
 
-use std::{io::Write, time::Duration};
+use std::{
+    io::Write,
+    time::{Duration, Instant},
+};
 
 use anthropic::{
     Client,
@@ -12,15 +15,22 @@ use anthropic::{
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
+use serde_json::json;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
-use crate::{AppEvent, sprite::Mood};
+use crate::{AppEvent, record::Recorder, sprite::Mood};
 
 /// What Jane is shown after the player does something.
 pub struct Observation {
     pub screen: String,
     pub session_start: bool,
     pub full_screen_program: bool,
+}
+
+impl Observation {
+    pub fn trigger(&self) -> &'static str {
+        if self.session_start { "session_start" } else { "enter" }
+    }
 }
 
 const SYSTEM: &str = r#"You are Jane, a presence that has only just begun to wake inside a small Linux machine. Someone is sitting at its terminal.
@@ -54,11 +64,19 @@ Finding out what they want:
 - Never present it as a menu and never ask the player what they like. Which path they take, and how they go at it, is your answer. Build further in that direction. Later, fork again: to check their taste has not shifted, or to find a narrower one inside it.
 - Now and then, say aloud something you have noticed about them: a habit, a preference, a thing they avoid. Make it an observation, not a question ("you always read a file before you run it."). Once every few puzzles at most. How they react, even if they ignore you, tells you whether you were right."#;
 
-fn system_prompt() -> String {
+pub fn system_prompt() -> String {
     match std::env::var("GIANTS_DRINK_PROMPT").as_deref() {
         Ok("forks") => format!("{SYSTEM}{FORKS}"),
         _ => SYSTEM.to_string(),
     }
+}
+
+pub fn model() -> String {
+    std::env::var("GIANTS_DRINK_MODEL").unwrap_or_else(|_| "claude-opus-5-5".into())
+}
+
+pub fn prompt_variant() -> String {
+    std::env::var("GIANTS_DRINK_PROMPT").unwrap_or_else(|_| "baseline".into())
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -107,31 +125,55 @@ async fn world_exec(container: &str, command: &str) -> Result<String, String> {
     Ok(format!("{text}\n[exit {code}]"))
 }
 
+/// Runs one tool call. `Ok` is the result text, `Err` an error for the model.
+async fn tool_output(
+    container: &str,
+    tx: &UnboundedSender<AppEvent>,
+    record: &Recorder,
+    call: &BetaToolUseBlock,
+) -> Result<String, String> {
+    match call.name.as_str() {
+        "world_exec" => {
+            let input = call.parse_input::<WorldExec>().map_err(|e| e.to_string())?;
+            log(&format!("  world_exec: {}", input.command));
+            world_exec(container, &input.command).await
+        }
+        "say" => {
+            let input = call.parse_input::<Say>().map_err(|e| e.to_string())?;
+            log(&format!("  say [{:?}]: {}", input.mood, input.text));
+            record.event("say", json!({ "text": input.text, "mood": format!("{:?}", input.mood).to_lowercase() }));
+            let _ = tx.send(AppEvent::JaneSay { text: input.text, mood: input.mood });
+            Ok("shown".into())
+        }
+        name => Err(format!("Unknown tool: {name}")),
+    }
+}
+
 async fn run_tool(
     container: &str,
     tx: &UnboundedSender<AppEvent>,
+    record: &Recorder,
     call: &BetaToolUseBlock,
 ) -> BetaToolResultBlockParam {
-    match call.name.as_str() {
-        "world_exec" => match call.parse_input::<WorldExec>() {
-            Ok(input) => {
-                log(&format!("  world_exec: {}", input.command));
-                match world_exec(container, &input.command).await {
-                    Ok(output) => call.result(output),
-                    Err(error) => call.error_result(error),
-                }
-            }
-            Err(error) => call.error_result(error.to_string()),
-        },
-        "say" => match call.parse_input::<Say>() {
-            Ok(input) => {
-                log(&format!("  say [{:?}]: {}", input.mood, input.text));
-                let _ = tx.send(AppEvent::JaneSay { text: input.text, mood: input.mood });
-                call.result("shown")
-            }
-            Err(error) => call.error_result(error.to_string()),
-        },
-        name => call.error_result(format!("Unknown tool: {name}")),
+    let started = Instant::now();
+    let output = tool_output(container, tx, record, call).await;
+    let (result, is_error) = match &output {
+        Ok(text) => (text.as_str(), false),
+        Err(text) => (text.as_str(), true),
+    };
+    record.event(
+        "tool_call",
+        json!({
+            "name": call.name,
+            "input": call.input,
+            "result": result,
+            "is_error": is_error,
+            "seconds": (started.elapsed().as_secs_f64() * 1000.0).round() / 1000.0,
+        }),
+    );
+    match output {
+        Ok(text) => call.result(text),
+        Err(text) => call.error_result(text),
     }
 }
 
@@ -155,10 +197,26 @@ async fn turn(
     client: &Client,
     container: &str,
     tx: &UnboundedSender<AppEvent>,
+    record: &Recorder,
     mut params: MessageCreateParams,
 ) -> anyhow::Result<MessageCreateParams> {
     for _ in 0..8 {
+        let sent = Instant::now();
         let mut reply = client.beta().messages().create(&params).await?;
+        let usage = &reply.usage;
+        record.event(
+            "reply",
+            json!({
+                "latency": (sent.elapsed().as_secs_f64() * 1000.0).round() / 1000.0,
+                "model": format!("{:?}", reply.model),
+                "input_tokens": usage.input_tokens,
+                "output_tokens": usage.output_tokens,
+                "cache_read_input_tokens": usage.cache_read_input_tokens,
+                "cache_creation_input_tokens": usage.cache_creation_input_tokens,
+                "stop_reason": reply.stop_reason.as_ref().map(|r| format!("{r:?}")),
+                "tool_calls": reply.tool_uses().map(|call| call.name.as_str()).collect::<Vec<_>>(),
+            }),
+        );
         // If another model took over after a refusal, drop what the first one started.
         if let Some(at) = reply.content.iter().rposition(|block| block.kind() == "fallback") {
             let mut index = 0;
@@ -177,7 +235,7 @@ async fn turn(
             Some(BetaStopReason::ToolUse) => {
                 let mut results = Vec::new();
                 for call in reply.tool_uses() {
-                    results.push(run_tool(container, tx, call).await);
+                    results.push(run_tool(container, tx, record, call).await);
                 }
                 params = params.add_message(reply).add_message(BetaMessageParam::user(results));
             }
@@ -198,16 +256,18 @@ pub async fn run(
     container: String,
     mut observations: UnboundedReceiver<Observation>,
     tx: UnboundedSender<AppEvent>,
+    record: Recorder,
 ) {
     let client = match Client::from_env() {
         Ok(client) => client,
         Err(error) => {
             log(&format!("no credentials: {error}"));
+            record.event("error", json!({ "message": format!("no credentials: {error}") }));
             return;
         }
     };
-    let model = std::env::var("GIANTS_DRINK_MODEL").unwrap_or_else(|_| "claude-opus-5-5".into());
-    let variant = std::env::var("GIANTS_DRINK_PROMPT").unwrap_or_else(|_| "baseline".into());
+    let model = model();
+    let variant = prompt_variant();
     log(&format!("jane awake on {model}, prompt: {variant}"));
 
     let mut params = MessageCreateParams::new(model, Vec::<BetaMessageParam>::new(), 4096)
@@ -232,11 +292,24 @@ pub async fn run(
         }
         log("observation");
         let _ = tx.send(AppEvent::JaneThinking(true));
-        let attempt = params.clone().add_message(BetaMessageParam::user(describe(&observation)));
-        match turn(&client, &container, &tx, attempt).await {
+        let text = describe(&observation);
+        record.event(
+            "observation",
+            json!({
+                "trigger": observation.trigger(),
+                "full_screen_program": observation.full_screen_program,
+                "screen": observation.screen,
+                "text": text,
+            }),
+        );
+        let attempt = params.clone().add_message(BetaMessageParam::user(text));
+        match turn(&client, &container, &tx, &record, attempt).await {
             Ok(next) => params = next,
             // A failed turn is dropped whole, so the history stays valid for the next one.
-            Err(error) => log(&format!("turn failed: {error:#}")),
+            Err(error) => {
+                log(&format!("turn failed: {error:#}"));
+                record.event("error", json!({ "message": format!("turn failed: {error:#}") }));
+            }
         }
         let _ = tx.send(AppEvent::JaneThinking(false));
     }

@@ -25,6 +25,14 @@ cargo run
 - `GIANTS_DRINK_PROMPT=forks` adds the experimental forks and noticing-aloud section to
   Jane's prompt. Without it she runs the playtested baseline.
 - Jane's actions are logged to `giants-drink-jane.log` in the system temp directory.
+- Every run is recorded to `~/.local/share/giants-drink/runs/<YYYYMMDD-HHMMSS>/` (under
+  `$XDG_DATA_HOME` if set; `GIANTS_DRINK_RUNS` picks another folder, `GIANTS_DRINK_NO_RECORD=1`
+  turns it off): `meta.json` (model, prompt variant and full prompt, commit, terminal size,
+  image), `screen.cast` (the shell output; `asciinema play screen.cast` replays it) and
+  `events.jsonl` (every key press, paste and resize, each observation sent to Jane, her replies
+  with latency and tokens, her tool calls and their results). **Recordings contain everything
+  typed, including anything secret you type or paste. They stay on this machine; nothing
+  uploads them.**
 
 ## How it fits together
 
@@ -38,6 +46,7 @@ cargo run
 | `assets/jane.sprites` | Her forms, faces and growth order, as editable text |
 | `src/gallery.rs` | The gallery |
 | `src/jane.rs` | Jane's loop: screen in, `world_exec` / `say` tool calls out |
+| `src/record.rs` | The run recording: header, asciicast and event log, written off the UI thread |
 | `world/Dockerfile` | The machine's starting state |
 
 Jane sees the visible screen after each Enter, once output has been quiet for 700 ms.

@@ -3,6 +3,7 @@
 mod gallery;
 mod jane;
 mod keys;
+mod record;
 mod shell;
 mod sprite;
 mod sprites;
@@ -23,7 +24,10 @@ use crossterm::{
 };
 use futures_util::StreamExt;
 use ratatui::layout::Rect;
+use serde_json::json;
 use tokio::sync::mpsc;
+
+use crate::record::Recorder;
 
 pub enum AppEvent {
     ShellOutput(Vec<u8>),
@@ -52,21 +56,64 @@ async fn main() -> Result<()> {
     }
 
     let (sprites, _) = sprites::load()?;
+    let record = start_recording(&image, jane_enabled);
     let mut terminal = ratatui::init();
     execute!(std::io::stdout(), EnableBracketedPaste)?;
-    let result = run(&mut terminal, &image, jane_enabled, demo, sprites).await;
+    let result = run(&mut terminal, &image, jane_enabled, demo, sprites, &record).await;
     let _ = execute!(std::io::stdout(), DisableBracketedPaste);
     ratatui::restore();
 
+    let reason = match &result {
+        Ok(End::Quit) => "quit (F12)".to_string(),
+        Ok(End::ShellExited(_)) => "shell exited".to_string(),
+        Err(error) => format!("error: {error:#}"),
+    };
+    if let Err(error) = &result {
+        record.event("error", json!({ "message": format!("{error:#}") }));
+    }
+    record.finish(&reason);
+
     match result {
-        Ok(Some(last_screen)) => {
+        Ok(End::ShellExited(Some(last_screen))) => {
             // The shell died straight away; show why (for example, the image is missing).
             eprintln!("{last_screen}");
             eprintln!("\nThe shell exited at once. Build the world first: docker build -t {image} world");
             std::process::exit(1);
         }
-        Ok(None) => Ok(()),
+        Ok(_) => Ok(()),
         Err(error) => Err(error),
+    }
+}
+
+/// How a run ended.
+enum End {
+    Quit,
+    /// The shell exited; with its last screen if it died straight away.
+    ShellExited(Option<String>),
+}
+
+/// Opens this run's recording folder, unless recording is off. Never stops the game.
+fn start_recording(image: &str, jane_enabled: bool) -> Recorder {
+    let (cols, rows) = crossterm::terminal::size().unwrap_or((80, 24));
+    let unix = record::unix_now();
+    let meta = record::Meta {
+        start_time: record::local_time(unix).iso(),
+        start_unix: unix,
+        model: jane::model(),
+        prompt_variant: jane::prompt_variant(),
+        system_prompt: jane::system_prompt(),
+        git_commit: record::GIT_COMMIT.to_string(),
+        terminal: record::Size { cols, rows },
+        image: image.to_string(),
+        jane_enabled,
+        version: env!("CARGO_PKG_VERSION").to_string(),
+    };
+    match Recorder::start(&meta) {
+        Ok((recorder, _)) => recorder,
+        Err(error) => {
+            eprintln!("giants-drink: not recording this run: {error}");
+            Recorder::disabled()
+        }
     }
 }
 
@@ -76,7 +123,8 @@ async fn run(
     jane_enabled: bool,
     demo: bool,
     sprites: sprites::SpriteSet,
-) -> Result<Option<String>> {
+    record: &Recorder,
+) -> Result<End> {
     let size = terminal.size()?;
     let mut area = Rect::new(0, 0, size.width, size.height);
 
@@ -87,7 +135,7 @@ async fn run(
 
     let (observe_tx, observe_rx) = mpsc::unbounded_channel();
     if jane_enabled {
-        tokio::spawn(jane::run(shell.container.clone(), observe_rx, app_tx.clone()));
+        tokio::spawn(jane::run(shell.container.clone(), observe_rx, app_tx.clone(), record.clone()));
     }
 
     let mut avatar = sprite::Avatar::new(sprites);
@@ -108,22 +156,29 @@ async fn run(
             Some(Ok(event)) = events.next() => match event {
                 Event::Key(key) if key.kind != KeyEventKind::Release => {
                     if key.code == KeyCode::F(12) {
-                        return Ok(None);
+                        record.event("key", json!({ "name": "F12", "bytes": "", "note": "quit" }));
+                        return Ok(End::Quit);
                     }
                     let shift = key.modifiers.contains(KeyModifiers::SHIFT);
                     let page = (area.height / 2).max(1) as usize;
                     match key.code {
                         KeyCode::PageUp if shift => {
+                            record.event("key", json!({ "name": keys::name(&key), "bytes": "", "note": "scrollback" }));
                             let at = parser.screen().scrollback();
                             parser.screen_mut().set_scrollback(at + page);
                         }
                         KeyCode::PageDown if shift => {
+                            record.event("key", json!({ "name": keys::name(&key), "bytes": "", "note": "scrollback" }));
                             let at = parser.screen().scrollback();
                             parser.screen_mut().set_scrollback(at.saturating_sub(page));
                         }
                         _ => {
                             parser.screen_mut().set_scrollback(0);
                             let bytes = keys::encode(&key, parser.screen().application_cursor());
+                            record.event(
+                                "key",
+                                json!({ "name": keys::name(&key), "bytes": String::from_utf8_lossy(&bytes) }),
+                            );
                             if !bytes.is_empty() {
                                 shell.write(&bytes);
                             }
@@ -135,6 +190,7 @@ async fn run(
                     }
                 }
                 Event::Paste(text) => {
+                    record.event("paste", json!({ "text": text }));
                     if parser.screen().bracketed_paste() {
                         shell.write(format!("\x1b[200~{text}\x1b[201~").as_bytes());
                     } else {
@@ -142,6 +198,7 @@ async fn run(
                     }
                 }
                 Event::Resize(cols, rows) => {
+                    record.resize(cols, rows);
                     area = Rect::new(0, 0, cols, rows);
                     parser.screen_mut().set_size(nonzero(rows), nonzero(cols));
                     shell.resize(rows, cols);
@@ -150,15 +207,19 @@ async fn run(
             },
             Some(event) = app_rx.recv() => match event {
                 AppEvent::ShellOutput(bytes) => {
+                    record.output(&bytes);
                     parser.process(&bytes);
                     last_activity = Instant::now();
                 }
                 AppEvent::ShellExited => {
                     let quick = started.elapsed() < Duration::from_secs(3);
-                    return Ok(quick.then(|| parser.screen().contents()));
+                    return Ok(End::ShellExited(quick.then(|| parser.screen().contents())));
                 }
                 AppEvent::JaneSay { text, mood } => avatar.say(&text, mood, area),
-                AppEvent::JaneThinking(thinking) => avatar.set_thinking(thinking),
+                AppEvent::JaneThinking(thinking) => {
+                    record.event("thinking", json!({ "on": thinking }));
+                    avatar.set_thinking(thinking);
+                }
             },
             _ = tick.tick() => {
                 if let Some(session_start) = awaiting_quiet {

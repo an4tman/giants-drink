@@ -95,6 +95,31 @@ pub fn encode(key: &KeyEvent, app_cursor: bool) -> Vec<u8> {
     }
 }
 
+/// A readable name for a key press, such as `Ctrl+C`, `Shift+Up` or `a`.
+pub fn name(key: &KeyEvent) -> String {
+    let mut out = String::new();
+    if key.modifiers.contains(KeyModifiers::CONTROL) {
+        out.push_str("Ctrl+");
+    }
+    if key.modifiers.contains(KeyModifiers::ALT) {
+        out.push_str("Alt+");
+    }
+    // Shift is already in the character for printable keys.
+    if key.modifiers.contains(KeyModifiers::SHIFT) && !matches!(key.code, KeyCode::Char(_)) {
+        out.push_str("Shift+");
+    }
+    match key.code {
+        KeyCode::Char(' ') => out.push_str("Space"),
+        KeyCode::Char(c) if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            out.push(c.to_ascii_uppercase())
+        }
+        KeyCode::Char(c) => out.push(c),
+        KeyCode::F(n) => out.push_str(&format!("F{n}")),
+        other => out.push_str(&format!("{other:?}")),
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -120,5 +145,17 @@ mod tests {
         assert_eq!(encode(&key(KeyCode::Right, KeyModifiers::CONTROL), true), b"\x1b[1;5C");
         assert_eq!(encode(&key(KeyCode::Delete, KeyModifiers::NONE), false), b"\x1b[3~");
         assert_eq!(encode(&key(KeyCode::F(5), KeyModifiers::NONE), false), b"\x1b[15~");
+    }
+
+    #[test]
+    fn readable_names() {
+        assert_eq!(name(&key(KeyCode::Char('a'), KeyModifiers::NONE)), "a");
+        assert_eq!(name(&key(KeyCode::Char('A'), KeyModifiers::SHIFT)), "A");
+        assert_eq!(name(&key(KeyCode::Char('c'), KeyModifiers::CONTROL)), "Ctrl+C");
+        assert_eq!(name(&key(KeyCode::Char(' '), KeyModifiers::NONE)), "Space");
+        assert_eq!(name(&key(KeyCode::Up, KeyModifiers::SHIFT)), "Shift+Up");
+        assert_eq!(name(&key(KeyCode::Backspace, KeyModifiers::NONE)), "Backspace");
+        assert_eq!(name(&key(KeyCode::F(12), KeyModifiers::NONE)), "F12");
+        assert_eq!(name(&key(KeyCode::Char('x'), KeyModifiers::ALT)), "Alt+x");
     }
 }

@@ -795,6 +795,7 @@ dependencies = [
  "anyhow",
  "crossterm",
  "futures-util",
+ "libc",
  "portable-pty",
  "ratatui",
  "schemars",
