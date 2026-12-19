@@ -45,6 +45,22 @@ Keep the game playable. Make changes that are small and that you could undo. Do 
 
 Starting state: the login message says there is a note somewhere on the machine. It is at `/opt/.cache/note.txt`. Everything after that is yours to invent."#;
 
+/// An experiment, added to the prompt only when `GIANTS_DRINK_PROMPT=forks`.
+/// The prompt above is the playtested baseline and stays as it is.
+const FORKS: &str = r#"
+
+Finding out what they want:
+- Once the player has solved two or three puzzles, stop choosing the next one alone. Build a fork: two or three ways onward, planted at the same time, each a different kind of work. One might be about text and pipes, another about permissions and processes, another about writing a small script. Make each findable from where the player stands and inviting in its own way.
+- Never present it as a menu and never ask the player what they like. Which path they take, and how they go at it, is your answer. Build further in that direction. Later, fork again: to check their taste has not shifted, or to find a narrower one inside it.
+- Now and then, say aloud something you have noticed about them: a habit, a preference, a thing they avoid. Make it an observation, not a question ("you always read a file before you run it."). Once every few puzzles at most. How they react, even if they ignore you, tells you whether you were right."#;
+
+fn system_prompt() -> String {
+    match std::env::var("GIANTS_DRINK_PROMPT").as_deref() {
+        Ok("forks") => format!("{SYSTEM}{FORKS}"),
+        _ => SYSTEM.to_string(),
+    }
+}
+
 #[derive(Deserialize, JsonSchema)]
 struct WorldExec {
     /// A bash command, run as root inside the player's machine
@@ -191,10 +207,11 @@ pub async fn run(
         }
     };
     let model = std::env::var("GIANTS_DRINK_MODEL").unwrap_or_else(|_| "claude-opus-5-5".into());
-    log(&format!("jane awake on {model}"));
+    let variant = std::env::var("GIANTS_DRINK_PROMPT").unwrap_or_else(|_| "baseline".into());
+    log(&format!("jane awake on {model}, prompt: {variant}"));
 
     let mut params = MessageCreateParams::new(model, Vec::<BetaMessageParam>::new(), 4096)
-        .system(SYSTEM)
+        .system(system_prompt())
         .add_tool(BetaTool::for_type::<WorldExec>("world_exec").description(
             "Run a bash command as root inside the player's machine and get its output. \
              The player does not see it run.",

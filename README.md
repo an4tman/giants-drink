@@ -22,6 +22,8 @@ cargo run
 - `cargo run -- gallery` shows Jane's sprites and movement with no container and no API use.
 - Sprites are read from `GIANTS_DRINK_SPRITES`, else `assets/jane.sprites` in the current
   directory, else the copy built into the program.
+- `GIANTS_DRINK_PROMPT=forks` adds the experimental forks and noticing-aloud section to
+  Jane's prompt. Without it she runs the playtested baseline.
 - Jane's actions are logged to `giants-drink-jane.log` in the system temp directory.
 
 ## How it fits together
