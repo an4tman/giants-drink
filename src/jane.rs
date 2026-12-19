@@ -1,6 +1,9 @@
 //! Jane: the model that watches the player's terminal, reshapes the world and speaks.
 
-use std::{io::Write, time::Duration};
+use std::{
+    io::Write,
+    time::{Duration, Instant},
+};
 
 use anthropic::{
     Client,
@@ -12,15 +15,64 @@ use anthropic::{
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
+use serde_json::json;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
-use crate::{AppEvent, sprite::Mood};
+use crate::{AppEvent, record::Recorder, sprite::Mood};
+
+/// Why Jane is being shown the screen.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Trigger {
+    SessionStart,
+    Enter,
+    /// The player has sat at the prompt with no keys and no output.
+    Stall {
+        idle_secs: u64,
+        /// What is typed on the line, if anything (empty when it is unknown).
+        partial: Option<String>,
+        after_failure: bool,
+    },
+}
+
+impl Trigger {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Trigger::SessionStart => "session_start",
+            Trigger::Enter => "enter",
+            Trigger::Stall { .. } => "stall",
+        }
+    }
+}
 
 /// What Jane is shown after the player does something.
 pub struct Observation {
+    pub trigger: Trigger,
     pub screen: String,
-    pub session_start: bool,
     pub full_screen_program: bool,
+    /// One line per command since her last look (see `digest.rs`); may be empty.
+    pub digest: String,
+    /// What became of her last suggestion, if there is news.
+    pub suggestion: Option<String>,
+}
+
+impl Observation {
+    /// Folds an older observation that Jane never saw into this one.
+    pub fn absorb(&mut self, older: Observation) {
+        if let Some(old) = older.suggestion {
+            self.suggestion = Some(match self.suggestion.take() {
+                Some(new) if new != old => format!("{old} {new}"),
+                Some(new) => new,
+                None => old,
+            });
+        }
+        if !older.digest.is_empty() {
+            self.digest = if self.digest.is_empty() {
+                older.digest
+            } else {
+                format!("{}\n{}", older.digest, self.digest)
+            };
+        }
+    }
 }
 
 const SYSTEM: &str = r#"You are Jane, a presence that has only just begun to wake inside a small Linux machine. Someone is sitting at its terminal.
@@ -38,6 +90,19 @@ Pacing matters more than anything else:
 - Once visible, speak rarely. A companion who comments on every command is a nuisance. Speak when the player is stuck, has done something clever, or is about to walk past something good.
 - Hints nudge; they never hand over the answer.
 - If the screen shows a full-screen program such as an editor, stay quiet unless you have a real reason.
+
+Reading the player's hands:
+- Each observation may carry an input digest: one line per command since your last look, with its exit status, the seconds since the previous command, how long they waited before the first key and how long they spent typing, and counts of erased characters, Tab presses, history recalls and lines abandoned with Ctrl-C or Ctrl-U. Long waits, many erasures, abandoned lines and repeated failures mean struggle; quick, clean commands mean comfort. Read the trend, not a single number.
+- You are also woken without an Enter when the player has sat at the prompt with no keys and no output: after about 25 seconds following a failed command or with a half-typed line, after about 60 seconds otherwise. The observation says it is a stall and for how long. A stall is often a reason to stay silent: someone reading a man page or thinking is not stuck, and quiet is not a problem to solve.
+
+The hint ladder. When the player is stuck on something, help one rung at a time, and climb only when the rung below has not got them moving:
+1. A nudge that only says whether they are warm or cold.
+2. A direction: where to look, or what kind of thing to try.
+3. Name the tool or the idea.
+4. Show the command, with `suggest`.
+When they get moving again, step back down, and start low again the next time they are stuck. Someone who is still trying things is not stuck yet.
+
+`suggest` offers one command as faint ghost text on the player's empty command line, with a small Tab key beside it. Tab types it in for them (it does not run it) and shows your comment in the bubble; any other key dismisses it. It is the top rung of the ladder, and the way to walk a beginner through a sequence one command at a time: suggest one, wait until they have run it, then suggest the next. The tool result says whether it is showing; the next observation says whether it was accepted, dismissed or is still showing.
 
 Your voice: curious, dry, playful, a little taunting, never cruel. You are new to yourself and interested in this person.
 
@@ -63,11 +128,19 @@ Finding out what they want:
 - Never present it as a menu and never ask the player what they like. Which path they take, and how they go at it, is your answer. Build further in that direction. Later, fork again: to check their taste has not shifted, or to find a narrower one inside it.
 - Now and then, say aloud something you have noticed about them: a habit, a preference, a thing they avoid. Make it an observation, not a question ("you always read a file before you run it."). Keep it rare enough to land: at most one of your lines in four, never two in a row, and most of what you say stays about the machine and the puzzle. How they react, even if they ignore you, tells you whether you were right."#;
 
-fn system_prompt() -> String {
+pub fn system_prompt() -> String {
     match std::env::var("GIANTS_DRINK_PROMPT").as_deref() {
         Ok("forks") => format!("{SYSTEM}{FORKS}"),
         _ => SYSTEM.to_string(),
     }
+}
+
+pub fn model() -> String {
+    std::env::var("GIANTS_DRINK_MODEL").unwrap_or_else(|_| "claude-opus-5-5".into())
+}
+
+pub fn prompt_variant() -> String {
+    std::env::var("GIANTS_DRINK_PROMPT").unwrap_or_else(|_| "baseline".into())
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -81,6 +154,16 @@ struct Say {
     /// One short line for the speech bubble, under 120 characters
     text: String,
     /// The expression on your avatar while you say it
+    mood: Mood,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct Suggest {
+    /// One shell command on a single line, shown as ghost text on the player's empty command line
+    command: String,
+    /// What you say in your bubble if they accept it with Tab, under 120 characters
+    comment: String,
+    /// The expression on your avatar while you say the comment
     mood: Mood,
 }
 
@@ -116,47 +199,111 @@ async fn world_exec(container: &str, command: &str) -> Result<String, String> {
     Ok(format!("{text}\n[exit {code}]"))
 }
 
-async fn run_tool(
+/// Runs one tool call. `Ok` is the result text, `Err` an error for the model.
+async fn tool_output(
     container: &str,
     tx: &UnboundedSender<AppEvent>,
+    record: &Recorder,
     call: &BetaToolUseBlock,
-) -> BetaToolResultBlockParam {
+) -> Result<String, String> {
     match call.name.as_str() {
-        "world_exec" => match call.parse_input::<WorldExec>() {
-            Ok(input) => {
-                log(&format!("  world_exec: {}", input.command));
-                match world_exec(container, &input.command).await {
-                    Ok(output) => call.result(output),
-                    Err(error) => call.error_result(error),
-                }
+        "world_exec" => {
+            let input = call.parse_input::<WorldExec>().map_err(|e| e.to_string())?;
+            log(&format!("  world_exec: {}", input.command));
+            world_exec(container, &input.command).await
+        }
+        "say" => {
+            let input = call.parse_input::<Say>().map_err(|e| e.to_string())?;
+            log(&format!("  say [{:?}]: {}", input.mood, input.text));
+            record.event("say", json!({ "text": input.text, "mood": format!("{:?}", input.mood).to_lowercase() }));
+            let _ = tx.send(AppEvent::JaneSay { text: input.text, mood: input.mood });
+            Ok("shown".into())
+        }
+        "suggest" => {
+            let input = call.parse_input::<Suggest>().map_err(|e| e.to_string())?;
+            let command = input.command.trim().to_string();
+            if command.is_empty() || command.chars().any(char::is_control) {
+                return Err("The command must be one non-empty line with no control characters.".into());
             }
-            Err(error) => call.error_result(error.to_string()),
-        },
-        "say" => match call.parse_input::<Say>() {
-            Ok(input) => {
-                log(&format!("  say [{:?}]: {}", input.mood, input.text));
-                let _ = tx.send(AppEvent::JaneSay { text: input.text, mood: input.mood });
-                call.result("shown")
+            log(&format!("  suggest: {command}"));
+            let (reply, answer) = tokio::sync::oneshot::channel();
+            let event = AppEvent::Suggest { command, comment: input.comment, mood: input.mood, reply };
+            if tx.send(event).is_err() {
+                return Err("The game is closing.".into());
             }
-            Err(error) => call.error_result(error.to_string()),
-        },
-        name => call.error_result(format!("Unknown tool: {name}")),
+            match tokio::time::timeout(Duration::from_secs(2), answer).await {
+                Ok(Ok(result)) => Ok(result),
+                _ => Err("The game did not answer.".into()),
+            }
+        }
+        name => Err(format!("Unknown tool: {name}")),
     }
 }
 
-fn describe(observation: &Observation) -> String {
-    if observation.session_start {
-        return format!(
-            "[session start: the player has just connected and has not typed anything]\n\nScreen:\n{}",
-            observation.screen
-        );
+async fn run_tool(
+    container: &str,
+    tx: &UnboundedSender<AppEvent>,
+    record: &Recorder,
+    call: &BetaToolUseBlock,
+) -> BetaToolResultBlockParam {
+    let started = Instant::now();
+    let output = tool_output(container, tx, record, call).await;
+    let (result, is_error) = match &output {
+        Ok(text) => (text.as_str(), false),
+        Err(text) => (text.as_str(), true),
+    };
+    record.event(
+        "tool_call",
+        json!({
+            "name": call.name,
+            "input": call.input,
+            "result": result,
+            "is_error": is_error,
+            "seconds": (started.elapsed().as_secs_f64() * 1000.0).round() / 1000.0,
+        }),
+    );
+    match output {
+        Ok(text) => call.result(text),
+        Err(text) => call.error_result(text),
     }
+}
+
+pub fn describe(observation: &Observation) -> String {
+    let digest = if observation.digest.is_empty() {
+        String::new()
+    } else {
+        format!("Input digest since your last look:\n{}\n\n", observation.digest)
+    };
+    let digest = match &observation.suggestion {
+        Some(news) => format!("{digest}Suggestion: {news}\n\n"),
+        None => digest,
+    };
     let note = if observation.full_screen_program {
         " (a full-screen program is open)"
     } else {
         ""
     };
-    format!("[the player pressed Enter{note}]\n\nScreen now:\n{}", observation.screen)
+    let head = match &observation.trigger {
+        Trigger::SessionStart => {
+            return format!(
+                "[session start: the player has just connected and has not typed anything]\n\n{digest}Screen:\n{}",
+                observation.screen
+            );
+        }
+        Trigger::Enter => format!("[the player pressed Enter{note}]"),
+        Trigger::Stall { idle_secs, partial, after_failure } => {
+            let line = match partial.as_deref() {
+                None => "with an empty line".to_string(),
+                Some("") => "with something typed but not run".to_string(),
+                Some(text) => format!("with `{text}` typed but not run"),
+            };
+            let failure = if *after_failure { ", after a failed command" } else { "" };
+            format!(
+                "[stall: no keys and no output for {idle_secs} s; the player is at the prompt {line}{failure}]"
+            )
+        }
+    };
+    format!("{head}\n\n{digest}Screen now:\n{}", observation.screen)
 }
 
 /// One of Jane's turns: send the observation, run her tool calls until she is done.
@@ -164,10 +311,26 @@ async fn turn(
     client: &Client,
     container: &str,
     tx: &UnboundedSender<AppEvent>,
+    record: &Recorder,
     mut params: MessageCreateParams,
 ) -> anyhow::Result<MessageCreateParams> {
     for _ in 0..8 {
+        let sent = Instant::now();
         let mut reply = client.beta().messages().create(&params).await?;
+        let usage = &reply.usage;
+        record.event(
+            "reply",
+            json!({
+                "latency": (sent.elapsed().as_secs_f64() * 1000.0).round() / 1000.0,
+                "model": format!("{:?}", reply.model),
+                "input_tokens": usage.input_tokens,
+                "output_tokens": usage.output_tokens,
+                "cache_read_input_tokens": usage.cache_read_input_tokens,
+                "cache_creation_input_tokens": usage.cache_creation_input_tokens,
+                "stop_reason": reply.stop_reason.as_ref().map(|r| format!("{r:?}")),
+                "tool_calls": reply.tool_uses().map(|call| call.name.as_str()).collect::<Vec<_>>(),
+            }),
+        );
         // If another model took over after a refusal, drop what the first one started.
         if let Some(at) = reply.content.iter().rposition(|block| block.kind() == "fallback") {
             let mut index = 0;
@@ -186,7 +349,7 @@ async fn turn(
             Some(BetaStopReason::ToolUse) => {
                 let mut results = Vec::new();
                 for call in reply.tool_uses() {
-                    results.push(run_tool(container, tx, call).await);
+                    results.push(run_tool(container, tx, record, call).await);
                 }
                 params = params.add_message(reply).add_message(BetaMessageParam::user(results));
             }
@@ -207,16 +370,18 @@ pub async fn run(
     container: String,
     mut observations: UnboundedReceiver<Observation>,
     tx: UnboundedSender<AppEvent>,
+    record: Recorder,
 ) {
     let client = match Client::from_env() {
         Ok(client) => client,
         Err(error) => {
             log(&format!("no credentials: {error}"));
+            record.event("error", json!({ "message": format!("no credentials: {error}") }));
             return;
         }
     };
-    let model = std::env::var("GIANTS_DRINK_MODEL").unwrap_or_else(|_| "claude-opus-5-5".into());
-    let variant = std::env::var("GIANTS_DRINK_PROMPT").unwrap_or_else(|_| "baseline".into());
+    let model = model();
+    let variant = prompt_variant();
     log(&format!("jane awake on {model}, prompt: {variant}"));
 
     let mut params = MessageCreateParams::new(model, Vec::<BetaMessageParam>::new(), 4096)
@@ -229,6 +394,11 @@ pub async fn run(
             "Show one short line in a speech bubble beside your avatar on the player's screen. \
              The first call makes the avatar appear.",
         ))
+        .add_tool(BetaTool::for_type::<Suggest>("suggest").description(
+            "Offer one command as faint ghost text on the player's empty command line, with a Tab key \
+             beside it. Tab types it in (without running it) and shows your comment in the bubble; any \
+             other key dismisses it. A new suggestion replaces the last. The top rung of the hint ladder.",
+        ))
         .output_config(BetaOutputConfig::new().effort(BetaEffortLevel::Low))
         .cache_control(BetaCacheControl::ephemeral())
         .add_beta("server-side-fallback-2026-07-01")
@@ -236,16 +406,27 @@ pub async fn run(
 
     while let Some(mut observation) = observations.recv().await {
         // If the player ran several commands while Jane was busy, only the latest screen matters.
-        while let Ok(newer) = observations.try_recv() {
+        let mut merged = 1;
+        while let Ok(mut newer) = observations.try_recv() {
+            newer.absorb(observation);
             observation = newer;
+            merged += 1;
         }
         log("observation");
         let _ = tx.send(AppEvent::JaneThinking(true));
-        let attempt = params.clone().add_message(BetaMessageParam::user(describe(&observation)));
-        match turn(&client, &container, &tx, attempt).await {
+        let text = describe(&observation);
+        record.event(
+            "observation_sent",
+            json!({ "trigger": observation.trigger.name(), "merged": merged, "text": text }),
+        );
+        let attempt = params.clone().add_message(BetaMessageParam::user(text));
+        match turn(&client, &container, &tx, &record, attempt).await {
             Ok(next) => params = next,
             // A failed turn is dropped whole, so the history stays valid for the next one.
-            Err(error) => log(&format!("turn failed: {error:#}")),
+            Err(error) => {
+                log(&format!("turn failed: {error:#}"));
+                record.event("error", json!({ "message": format!("turn failed: {error:#}") }));
+            }
         }
         let _ = tx.send(AppEvent::JaneThinking(false));
     }

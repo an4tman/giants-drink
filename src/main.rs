@@ -1,8 +1,11 @@
 //! Giant's Drink: a terminal with something living in it.
 
+mod digest;
 mod gallery;
+mod ghost;
 mod jane;
 mod keys;
+mod record;
 mod shell;
 mod sprite;
 mod sprites;
@@ -23,7 +26,10 @@ use crossterm::{
 };
 use futures_util::StreamExt;
 use ratatui::layout::Rect;
+use serde_json::json;
 use tokio::sync::mpsc;
+
+use crate::record::Recorder;
 
 pub enum AppEvent {
     ShellOutput(Vec<u8>),
@@ -31,10 +37,75 @@ pub enum AppEvent {
     JaneSay { text: String, mood: sprite::Mood },
     /// Jane has started (true) or finished (false) working out a reply.
     JaneThinking(bool),
+    /// Jane offers a command as ghost text; `reply` gets the tool result.
+    Suggest {
+        command: String,
+        comment: String,
+        mood: sprite::Mood,
+        reply: tokio::sync::oneshot::Sender<String>,
+    },
 }
 
 fn nonzero(n: u16) -> NonZeroU16 {
     NonZeroU16::new(n.max(1)).expect("at least one")
+}
+
+/// Seconds from an environment variable, else the default.
+fn env_seconds(name: &str, default: f64) -> Duration {
+    let secs = std::env::var(name).ok().and_then(|v| v.trim().parse::<f64>().ok());
+    Duration::from_secs_f64(secs.filter(|s| s.is_finite() && *s > 0.0).unwrap_or(default))
+}
+
+/// What the app knows about the player's command line.
+struct Prompt<'a> {
+    screen: &'a vt100::Screen,
+    tracker: &'a digest::Tracker,
+    /// Where typing starts, if the shell has marked it and it is still on screen.
+    start: Option<(u16, u16)>,
+    /// The shell has gone quiet since the last Enter (the fallback without marks).
+    quiet: bool,
+}
+
+impl<'a> Prompt<'a> {
+    fn new(parser: &'a vt100::Parser<digest::Marks>, tracker: &'a digest::Tracker, quiet: bool) -> Self {
+        let screen = parser.screen();
+        let start = tracker.line_start(parser.callbacks().scrolled(screen));
+        Self { screen, tracker, start, quiet }
+    }
+
+    /// A prompt is waiting for input, outside any full-screen program.
+    fn ready(&self) -> bool {
+        if self.screen.alternate_screen() || self.screen.scrollback() > 0 {
+            return false;
+        }
+        if self.tracker.marks_seen { self.tracker.at_marked_prompt() } else { self.quiet }
+    }
+
+    /// What is typed after the prompt, when the shell has marked where typing starts.
+    fn text(&self) -> Option<String> {
+        let (row, col) = self.start?;
+        let (cursor_row, _) = self.screen.cursor_position();
+        let (_, cols) = self.screen.size();
+        Some(self.screen.contents_between(row, col, cursor_row.max(row), cols.get()))
+    }
+
+    /// Nothing is typed on the line.
+    fn empty(&self) -> bool {
+        if self.tracker.at_marked_prompt() {
+            self.start.is_some_and(|at| self.screen.cursor_position() == at)
+                && self.text().is_some_and(|t| t.trim().is_empty())
+        } else {
+            self.tracker.typed() == 0
+        }
+    }
+
+    /// What is typed, for a stall: `Some("")` when something is typed but unknown.
+    fn partial(&self) -> Option<String> {
+        if self.empty() {
+            return None;
+        }
+        Some(self.text().map(|t| t.trim().to_string()).unwrap_or_default())
+    }
 }
 
 #[tokio::main]
@@ -52,21 +123,110 @@ async fn main() -> Result<()> {
     }
 
     let (sprites, _) = sprites::load()?;
+    let record = start_recording(&image, jane_enabled);
     let mut terminal = ratatui::init();
     execute!(std::io::stdout(), EnableBracketedPaste)?;
-    let result = run(&mut terminal, &image, jane_enabled, demo, sprites).await;
+    let result = run(&mut terminal, &image, jane_enabled, demo, sprites, &record).await;
     let _ = execute!(std::io::stdout(), DisableBracketedPaste);
     ratatui::restore();
 
+    let reason = match &result {
+        Ok(End::Quit) => "quit (F12)".to_string(),
+        Ok(End::ShellExited(_)) => "shell exited".to_string(),
+        Err(error) => format!("error: {error:#}"),
+    };
+    if let Err(error) = &result {
+        record.event("error", json!({ "message": format!("{error:#}") }));
+    }
+    record.finish(&reason);
+
     match result {
-        Ok(Some(last_screen)) => {
+        Ok(End::ShellExited(Some(last_screen))) => {
             // The shell died straight away; show why (for example, the image is missing).
             eprintln!("{last_screen}");
             eprintln!("\nThe shell exited at once. Build the world first: docker build -t {image} world");
             std::process::exit(1);
         }
-        Ok(None) => Ok(()),
+        Ok(_) => Ok(()),
         Err(error) => Err(error),
+    }
+}
+
+/// Sends Jane what the screen shows now, with the digest, and records it.
+fn observe(
+    tx: &mpsc::UnboundedSender<jane::Observation>,
+    record: &Recorder,
+    screen: &vt100::Screen,
+    tracker: &mut digest::Tracker,
+    trigger: jane::Trigger,
+    suggestion: Option<String>,
+) {
+    let observation = jane::Observation {
+        screen: screen.contents().trim_end().to_string(),
+        full_screen_program: screen.alternate_screen(),
+        digest: tracker.report(Instant::now()),
+        trigger,
+        suggestion,
+    };
+    record.event(
+        "observation",
+        json!({
+            "trigger": observation.trigger.name(),
+            "detail": format!("{:?}", observation.trigger),
+            "full_screen_program": observation.full_screen_program,
+            "digest": observation.digest,
+            "suggestion": observation.suggestion,
+            "screen": observation.screen,
+        }),
+    );
+    let _ = tx.send(observation);
+}
+
+/// News of Jane's suggestions for her next look: what became of the last one, and whether
+/// one is still waiting.
+fn suggestion_report(news: &mut Option<String>, current: Option<&ghost::Ghost>) -> Option<String> {
+    let waiting = current.map(|offer| {
+        if offer.visible {
+            format!("`{}` is still showing on their line; they have not touched it.", offer.command)
+        } else {
+            format!("`{}` is waiting for their command line to be empty.", offer.command)
+        }
+    });
+    match (news.take(), waiting) {
+        (Some(news), Some(waiting)) => Some(format!("{news} {waiting}")),
+        (news, waiting) => news.or(waiting),
+    }
+}
+
+/// How a run ended.
+enum End {
+    Quit,
+    /// The shell exited; with its last screen if it died straight away.
+    ShellExited(Option<String>),
+}
+
+/// Opens this run's recording folder, unless recording is off. Never stops the game.
+fn start_recording(image: &str, jane_enabled: bool) -> Recorder {
+    let (cols, rows) = crossterm::terminal::size().unwrap_or((80, 24));
+    let unix = record::unix_now();
+    let meta = record::Meta {
+        start_time: record::local_time(unix).iso(),
+        start_unix: unix,
+        model: jane::model(),
+        prompt_variant: jane::prompt_variant(),
+        system_prompt: jane::system_prompt(),
+        git_commit: record::GIT_COMMIT.to_string(),
+        terminal: record::Size { cols, rows },
+        image: image.to_string(),
+        jane_enabled,
+        version: env!("CARGO_PKG_VERSION").to_string(),
+    };
+    match Recorder::start(&meta) {
+        Ok((recorder, _)) => recorder,
+        Err(error) => {
+            eprintln!("giants-drink: not recording this run: {error}");
+            Recorder::disabled()
+        }
     }
 }
 
@@ -76,28 +236,55 @@ async fn run(
     jane_enabled: bool,
     demo: bool,
     sprites: sprites::SpriteSet,
-) -> Result<Option<String>> {
+    record: &Recorder,
+) -> Result<End> {
     let size = terminal.size()?;
     let mut area = Rect::new(0, 0, size.width, size.height);
 
     let (app_tx, mut app_rx) = mpsc::unbounded_channel();
-    let mut parser = vt100::Parser::new(nonzero(area.height), nonzero(area.width), 2000);
+    let mut parser = vt100::Parser::new_with_callbacks(
+        nonzero(area.height),
+        nonzero(area.width),
+        2000,
+        digest::Marks::default(),
+    );
+    let mut tracker = digest::Tracker::new();
     let mut shell = shell::Shell::spawn(area.height, area.width, image, app_tx.clone())?;
     let started = Instant::now();
 
     let (observe_tx, observe_rx) = mpsc::unbounded_channel();
     if jane_enabled {
-        tokio::spawn(jane::run(shell.container.clone(), observe_rx, app_tx.clone()));
+        tokio::spawn(jane::run(shell.container.clone(), observe_rx, app_tx.clone(), record.clone()));
     }
 
     let mut avatar = sprite::Avatar::new(sprites);
     if demo {
         avatar.say("this is only a test. carry on.", sprite::Mood::Amused, area);
+        // And a canned suggestion, held until the first prompt is empty.
+        let (reply, _) = tokio::sync::oneshot::channel();
+        let _ = app_tx.send(AppEvent::Suggest {
+            command: "ls -a".into(),
+            comment: "the dots are where things hide.".into(),
+            mood: sprite::Mood::Smug,
+            reply,
+        });
     }
 
     // Jane is told about the screen once the shell has gone quiet after an Enter.
     let mut awaiting_quiet = Some(true); // Some(is_session_start)
     let mut last_activity = Instant::now();
+
+    // Jane is also woken when the player sits idle at a prompt: sooner after a failure or
+    // with a half-typed line. Once per idle stretch; any key re-arms it.
+    let stall_short = env_seconds("GIANTS_DRINK_STALL_SHORT", 25.0);
+    let stall_long = env_seconds("GIANTS_DRINK_STALL_LONG", 60.0);
+    let mut last_input = Instant::now();
+    let mut last_output = Instant::now();
+    let mut stall_fired = false;
+
+    // Jane's suggestion on the command line, and news of the last one for her next look.
+    let mut suggestion: Option<ghost::Ghost> = None;
+    let mut suggestion_news: Option<String> = None;
 
     let mut events = EventStream::new();
     let mut tick = tokio::time::interval(Duration::from_millis(50));
@@ -107,23 +294,82 @@ async fn run(
         tokio::select! {
             Some(Ok(event)) = events.next() => match event {
                 Event::Key(key) if key.kind != KeyEventKind::Release => {
+                    last_input = Instant::now();
+                    stall_fired = false;
                     if key.code == KeyCode::F(12) {
-                        return Ok(None);
+                        record.event("key", json!({ "name": "F12", "bytes": "", "note": "quit" }));
+                        return Ok(End::Quit);
+                    }
+                    // A suggestion on the line: Tab takes it; any other key sends it away.
+                    if let Some(offer) = suggestion.take() {
+                        if offer.visible && key.code == KeyCode::Tab && key.modifiers.is_empty() {
+                            record.event(
+                                "key",
+                                json!({ "name": "Tab", "bytes": offer.command, "note": "accepted suggestion" }),
+                            );
+                            record.event("suggestion", json!({ "action": "accepted", "command": offer.command }));
+                            shell.write(offer.command.as_bytes());
+                            tracker.on_suggestion_typed(Instant::now());
+                            if !offer.comment.trim().is_empty() {
+                                record.event(
+                                    "say",
+                                    json!({
+                                        "text": offer.comment,
+                                        "mood": format!("{:?}", offer.mood).to_lowercase(),
+                                        "via": "suggestion",
+                                    }),
+                                );
+                                avatar.say(&offer.comment, offer.mood, area);
+                            }
+                            suggestion_news = Some(format!(
+                                "`{}` was accepted: Tab typed it onto their line and your comment showed. It has not run until they press Enter.",
+                                offer.command
+                            ));
+                            continue;
+                        } else if offer.visible {
+                            record.event(
+                                "suggestion",
+                                json!({ "action": "dismissed", "command": offer.command, "key": keys::name(&key) }),
+                            );
+                            suggestion_news = Some(format!(
+                                "`{}` was dismissed: they pressed {} instead of Tab.",
+                                offer.command,
+                                keys::name(&key)
+                            ));
+                        } else if key.code == KeyCode::Enter {
+                            record.event("suggestion", json!({ "action": "dropped", "command": offer.command }));
+                            suggestion_news = Some(format!(
+                                "`{}` never showed: they ran their own line first, so it was dropped.",
+                                offer.command
+                            ));
+                        } else {
+                            suggestion = Some(offer); // still waiting for an empty line
+                        }
                     }
                     let shift = key.modifiers.contains(KeyModifiers::SHIFT);
                     let page = (area.height / 2).max(1) as usize;
                     match key.code {
                         KeyCode::PageUp if shift => {
+                            record.event("key", json!({ "name": keys::name(&key), "bytes": "", "note": "scrollback" }));
                             let at = parser.screen().scrollback();
                             parser.screen_mut().set_scrollback(at + page);
                         }
                         KeyCode::PageDown if shift => {
+                            record.event("key", json!({ "name": keys::name(&key), "bytes": "", "note": "scrollback" }));
                             let at = parser.screen().scrollback();
                             parser.screen_mut().set_scrollback(at.saturating_sub(page));
                         }
                         _ => {
                             parser.screen_mut().set_scrollback(0);
                             let bytes = keys::encode(&key, parser.screen().application_cursor());
+                            record.event(
+                                "key",
+                                json!({ "name": keys::name(&key), "bytes": String::from_utf8_lossy(&bytes) }),
+                            );
+                            let kind = digest::classify(&key);
+                            let line = Prompt::new(&parser, &tracker, awaiting_quiet.is_none());
+                            let (ready, empty) = (line.ready(), line.empty());
+                            tracker.on_key(kind, ready, empty, Instant::now());
                             if !bytes.is_empty() {
                                 shell.write(&bytes);
                             }
@@ -135,6 +381,14 @@ async fn run(
                     }
                 }
                 Event::Paste(text) => {
+                    record.event("paste", json!({ "text": text }));
+                    if let Some(offer) = suggestion.take_if(|offer| offer.visible) {
+                        record.event("suggestion", json!({ "action": "dismissed", "command": offer.command, "key": "paste" }));
+                        suggestion_news = Some(format!("`{}` was dismissed: they pasted something instead.", offer.command));
+                    }
+                    last_input = Instant::now();
+                    stall_fired = false;
+                    tracker.on_paste(Instant::now());
                     if parser.screen().bracketed_paste() {
                         shell.write(format!("\x1b[200~{text}\x1b[201~").as_bytes());
                     } else {
@@ -142,6 +396,7 @@ async fn run(
                     }
                 }
                 Event::Resize(cols, rows) => {
+                    record.resize(cols, rows);
                     area = Rect::new(0, 0, cols, rows);
                     parser.screen_mut().set_size(nonzero(rows), nonzero(cols));
                     shell.resize(rows, cols);
@@ -150,40 +405,103 @@ async fn run(
             },
             Some(event) = app_rx.recv() => match event {
                 AppEvent::ShellOutput(bytes) => {
+                    record.output(&bytes);
                     parser.process(&bytes);
-                    last_activity = Instant::now();
+                    let now = Instant::now();
+                    for mark in std::mem::take(&mut parser.callbacks_mut().found) {
+                        match &mark {
+                            digest::Mark::CommandStart(text) => record.event("command_start", json!({ "text": text })),
+                            digest::Mark::Finished(status) => record.event("prompt_status", json!({ "exit": status })),
+                            _ => {}
+                        }
+                        tracker.on_mark(mark, now);
+                    }
+                    last_activity = now;
+                    last_output = now;
                 }
                 AppEvent::ShellExited => {
                     let quick = started.elapsed() < Duration::from_secs(3);
-                    return Ok(quick.then(|| parser.screen().contents()));
+                    return Ok(End::ShellExited(quick.then(|| parser.screen().contents())));
                 }
                 AppEvent::JaneSay { text, mood } => avatar.say(&text, mood, area),
-                AppEvent::JaneThinking(thinking) => avatar.set_thinking(thinking),
+                AppEvent::Suggest { command, comment, mood, reply } => {
+                    let line = Prompt::new(&parser, &tracker, awaiting_quiet.is_none());
+                    let visible = line.ready() && line.empty();
+                    let mut result = if visible {
+                        format!("shown: `{command}` is on the player's empty command line as ghost text. Tab types it in (without running it) and shows your comment; any other key dismisses it.")
+                    } else {
+                        "held: the player is partway through a line or a program is running. It will show once their command line is empty, or be dropped if they press Enter on their own line first.".to_string()
+                    };
+                    if let Some(old) = suggestion.take() {
+                        record.event("suggestion", json!({ "action": "replaced", "command": old.command }));
+                        result.push_str(&format!(" It replaces your earlier suggestion `{}`, which was not taken.", old.command));
+                    }
+                    record.event(
+                        "suggestion",
+                        json!({ "action": if visible { "shown" } else { "held" }, "command": command, "comment": comment }),
+                    );
+                    suggestion = Some(ghost::Ghost { command, comment, mood, visible, shown: visible });
+                    let _ = reply.send(result);
+                }
+                AppEvent::JaneThinking(thinking) => {
+                    record.event("thinking", json!({ "on": thinking }));
+                    avatar.set_thinking(thinking);
+                }
             },
             _ = tick.tick() => {
                 if let Some(session_start) = awaiting_quiet {
                     if last_activity.elapsed() > Duration::from_millis(700) {
                         awaiting_quiet = None;
+                        tracker.assume_prompt(Instant::now());
                         // Her first sign of life: a flicker once the player has run something.
                         if !session_start && jane_enabled {
                             avatar.appear(area);
                         }
-                        let _ = observe_tx.send(jane::Observation {
-                            screen: parser.screen().contents().trim_end().to_string(),
-                            session_start,
-                            full_screen_program: parser.screen().alternate_screen(),
-                        });
+                        let trigger = if session_start { jane::Trigger::SessionStart } else { jane::Trigger::Enter };
+                        let news = suggestion_report(&mut suggestion_news, suggestion.as_ref());
+                        observe(&observe_tx, record, parser.screen(), &mut tracker, trigger, news);
+                    }
+                }
+                if !stall_fired && awaiting_quiet.is_none() {
+                    let line = Prompt::new(&parser, &tracker, true);
+                    if line.ready() {
+                        let idle = last_input.elapsed().min(last_output.elapsed());
+                        let partial = line.partial();
+                        let after_failure = partial.is_none() && tracker.last_exit().is_some_and(|code| code != 0);
+                        let threshold = if partial.is_some() || after_failure { stall_short } else { stall_long };
+                        if idle >= threshold {
+                            stall_fired = true;
+                            let trigger = jane::Trigger::Stall { idle_secs: idle.as_secs(), partial, after_failure };
+                            let news = suggestion_report(&mut suggestion_news, suggestion.as_ref());
+                        observe(&observe_tx, record, parser.screen(), &mut tracker, trigger, news);
+                        }
+                    }
+                }
+                if let Some(offer) = suggestion.as_mut() {
+                    let line = Prompt::new(&parser, &tracker, awaiting_quiet.is_none());
+                    offer.visible = line.ready() && line.empty();
+                    if offer.visible && !offer.shown {
+                        offer.shown = true;
+                        record.event("suggestion", json!({ "action": "shown", "command": offer.command }));
                     }
                 }
                 let (cursor_row, cursor_col) = parser.screen().cursor_position();
+                let ghost_at = suggestion
+                    .as_ref()
+                    .filter(|offer| offer.visible)
+                    .and_then(|offer| ghost::place(area, (cursor_row, cursor_col), &offer.command));
                 let screen = parser.screen();
                 let occupied = |column: u16, row: u16| {
                     screen.cell(row, column).is_some_and(|cell| cell.has_contents())
+                        || ghost_at.is_some_and(|at| row == at.row && column >= at.x && column < at.x + at.width)
                 };
                 avatar.update(area, cursor_row, &occupied);
                 terminal.draw(|frame| {
                     let screen = parser.screen();
                     term::draw(screen, frame.buffer_mut(), area);
+                    if let Some(offer) = suggestion.as_ref().filter(|offer| offer.visible) {
+                        ghost::render(frame.buffer_mut(), area, (cursor_row, cursor_col), &offer.command);
+                    }
                     avatar.render(frame.buffer_mut(), area);
                     if !screen.hide_cursor() && screen.scrollback() == 0 {
                         frame.set_cursor_position((cursor_col, cursor_row));
