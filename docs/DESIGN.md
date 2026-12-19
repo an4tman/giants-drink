@@ -188,6 +188,11 @@ Proposed order: 1 run recording; 2 digest, stall trigger, hint ladder, then Tab
 suggestions; 3 opening scene; 4 pixel art and bubble (independent of the rest);
 5 forks refinement.
 
+Agreed 2026-12-19: all of the above, in that order. The user plays in Alacritty, which
+has no image protocol, so half-blocks are the only art tier for now and the image spike
+is dropped. Tab accepts a suggestion, and a small key prompt shows beside it. The
+"wrong details" opening is chosen. The prompt as of commit `46e6407` is the old baseline.
+
 ## Open decisions
 
 - Does a session end, or is the machine persistent between plays?
