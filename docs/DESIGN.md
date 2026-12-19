@@ -158,6 +158,36 @@ What was built for 1 and 2, and what is still a guess:
   That spot can cover old output; where she should speak from is not settled.
 - If text covers every possible home she stays at the usual one, on top of the text.
 
+## Second playtest notes (2026-12-19) and a proposed order
+
+The user's notes, with proposals that are **not yet agreed**:
+
+- **Art:** she need not be ASCII. Proposal: half-block pixels (two per cell, full colour,
+  works everywhere, allows half-row movement) as the baseline; Kitty graphics or Sixel
+  as an optional upgrade after a spike in the user's terminal.
+- **Bubble:** the first draft is ugly. Redesign the frame (thin borders, a tail, padding);
+  text stays as terminal cells. Backticks in her lines render as code.
+- **Progressive hints:** timestamp every key. Send Jane a digest with each observation
+  (time taken, backspaces, abandoned lines, Tab presses, exit status), wake her on a
+  stall as well as on Enter, and give her a hint ladder: nudge, direction, name the
+  tool, show the command.
+- **Tab suggestions:** a tool that shows a ghost command after the prompt, one at a
+  time; Tab types it into the shell and she comments. Proposal: top rung of the ladder
+  or a beginner mode, and Tab is only taken over while a suggestion shows.
+- **Opening scene:** nerdier, artistic, irreverent; invites poking around without
+  stating a task, so the first commands tell Jane where to start. Proposal: a quiet
+  machine with wrong details (an epoch last-login, "You have mail.", odd entries in
+  `who` and `ps`). Changes the baseline prompt, so it needs a comparison run.
+- **Run recording:** one folder per run with a timestamped event file (keys, shell
+  output in asciinema's format, observations, Jane's tool calls, latency, tokens) and
+  a header (model, prompt variant, commit).
+- **Forks:** the user has not seen them yet. One scripted run showed the fork arriving
+  as a listed menu and habit remarks on most lines; both need tightening.
+
+Proposed order: 1 run recording; 2 digest, stall trigger, hint ladder, then Tab
+suggestions; 3 opening scene; 4 pixel art and bubble (independent of the rest);
+5 forks refinement.
+
 ## Open decisions
 
 - Does a session end, or is the machine persistent between plays?
