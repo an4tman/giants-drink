@@ -1,8 +1,10 @@
 //! The gallery: every form and expression, and a stage where the avatar moves for real.
 //!
 //! It starts no container and makes no model calls, so looking at a sprite change is instant.
+//! `p` writes the screen as a cell dump that `tools/cells_to_png.py` turns into a picture,
+//! and `cargo test snapshots -- --ignored` writes a set of such dumps without a terminal.
 
-use std::time::Duration;
+use std::{fmt::Write as _, time::Duration};
 
 use anyhow::Result;
 use crossterm::event::{Event, EventStream, KeyCode, KeyEventKind};
@@ -14,20 +16,20 @@ use ratatui::{
 };
 
 use crate::{
-    sprite::{draw_form, sprite_style, Avatar, Mood},
+    sprite::{draw_image, Avatar, Mood},
     sprites::{self, SpriteSet, MOODS, OVERLAYS},
 };
 
-const LINES: [&str; 5] = [
+pub const LINES: [&str; 6] = [
     "oh. you're awake.",
-    "that works, but you typed it the long way round. there is a shorter road.",
-    "don't look in /var/tmp.",
-    "you keep reaching for find. interesting.",
-    "nicely done. i moved something while you were busy; see if you can tell me what, \
-     and how you would have noticed without being told.",
+    "that works, but you typed it the long way round. `ls | wc -l` is the short road.",
+    "don't look in `/var/tmp`. i mean it. mostly.",
+    "you keep reaching for `find`. interesting.",
+    "nicely done. i moved something while you were busy; `diff` could tell you what, if you knew where to look.",
+    "try `grep -r jane /etc 2>/dev/null` and pretend you aren't curious.",
 ];
-const SHEET_KEYS: &str = " tab stage   up/down scroll   r reload file   q quit";
-const STAGE_KEYS: &str = " tab sheet  s say  m mood  f form  g grow  e restart  t think  o text  c cursor  r reload  q";
+const SHEET_KEYS: &str = " tab stage   up/down scroll   r reload file   p snapshot   q quit";
+const STAGE_KEYS: &str = " tab sheet  s say  m mood  f form  g grow  e restart  t think  o text  c cursor  r reload  p snap  q";
 
 fn text(buf: &mut Buffer, x: u16, y: u16, text: &str, style: Style) {
     let area = buf.area;
@@ -37,7 +39,7 @@ fn text(buf: &mut Buffer, x: u16, y: u16, text: &str, style: Style) {
 }
 
 /// Fake shell output for the stage, one string per screen row; the last is the prompt row.
-fn backdrop(area: Rect, cursor_at_bottom: bool, long_lines: bool) -> Vec<String> {
+pub fn backdrop(area: Rect, cursor_at_bottom: bool, long_lines: bool) -> Vec<String> {
     let names = ["notes.txt", "todo", "logs", "old-backups", "readme", ".cache", "bin", "letters"];
     let rows = if cursor_at_bottom { area.height.saturating_sub(1) } else { 4.min(area.height) };
     let mut lines: Vec<String> = (0..rows as usize)
@@ -62,6 +64,18 @@ fn backdrop(area: Rect, cursor_at_bottom: bool, long_lines: bool) -> Vec<String>
     lines
 }
 
+/// Paint backdrop lines as plain terminal text, with directory names in blue as `ls` would.
+pub fn draw_backdrop(buf: &mut Buffer, lines: &[String]) {
+    for (row, line) in lines.iter().enumerate() {
+        text(buf, 0, row as u16, line, Style::new());
+        for dir in ["logs", "old-backups", "bin", ".cache"] {
+            for (at, _) in line.match_indices(dir) {
+                text(buf, at as u16, row as u16, dir, Style::new().fg(Color::Blue).add_modifier(Modifier::BOLD));
+            }
+        }
+    }
+}
+
 fn draw_sheet(buf: &mut Buffer, area: Rect, set: &SpriteSet, tick: u64, scroll: u16) {
     let dim = Style::new().fg(Color::DarkGray);
     let mut y = 1i32 - scroll as i32;
@@ -72,7 +86,8 @@ fn draw_sheet(buf: &mut Buffer, area: Rect, set: &SpriteSet, tick: u64, scroll: 
             Some((_, after)) => format!("from line {after} of hers"),
             None => "candidate, not in [growth]".to_string(),
         };
-        let title = format!("{}  {}x{}  {note}", form.name, form.width, form.height);
+        let rows = form.height.div_ceil(2);
+        let title = format!("{}  {}x{} pixels, {}x{} cells  {note}", form.name, form.width, form.height, form.width, rows);
         if y >= 0 {
             text(buf, 2, y as u16, &title, Style::new().add_modifier(Modifier::BOLD));
         }
@@ -82,15 +97,80 @@ fn draw_sheet(buf: &mut Buffer, area: Rect, set: &SpriteSet, tick: u64, scroll: 
         for (i, (mood, overlay)) in faces.enumerate() {
             let x = 2 + i as u16 * column;
             let top = y + 2;
-            let look = set.look(mood, overlay);
-            if top >= 0 && x + form.width <= area.width {
-                draw_form(buf, area, form, look, tick, x, top as u16, sprite_style(look.tint));
-                let label = top + form.height as i32;
-                text(buf, x, label as u16, overlay.unwrap_or(mood), dim);
+            if x + form.width <= area.width {
+                let picture = set.picture(form, tick, mood, overlay);
+                draw_image(buf, area, &picture, x as i32, top * 2);
+                let label = top + rows as i32;
+                if label >= 0 {
+                    text(buf, x, label as u16, overlay.unwrap_or(mood), dim);
+                }
             }
         }
-        y += form.height as i32 + 5;
+        y += rows as i32 + 4;
     }
+}
+
+fn resolve(color: Color, fallback: (u8, u8, u8)) -> (u8, u8, u8) {
+    const BASE: [(u8, u8, u8); 16] = [
+        (0, 0, 0), (205, 49, 49), (13, 188, 121), (229, 229, 16), (59, 142, 234), (188, 63, 188),
+        (17, 168, 205), (229, 229, 229), (102, 102, 102), (241, 76, 76), (35, 209, 139),
+        (245, 245, 67), (59, 142, 234), (214, 112, 214), (41, 184, 219), (255, 255, 255),
+    ];
+    let index = match color {
+        Color::Reset => return fallback,
+        Color::Rgb(r, g, b) => return (r, g, b),
+        Color::Indexed(i) => i,
+        Color::Black => 0,
+        Color::Red => 1,
+        Color::Green => 2,
+        Color::Yellow => 3,
+        Color::Blue => 4,
+        Color::Magenta => 5,
+        Color::Cyan => 6,
+        Color::Gray => 7,
+        Color::DarkGray => 8,
+        Color::LightRed => 9,
+        Color::LightGreen => 10,
+        Color::LightYellow => 11,
+        Color::LightBlue => 12,
+        Color::LightMagenta => 13,
+        Color::LightCyan => 14,
+        Color::White => 15,
+    };
+    match index {
+        0..=15 => BASE[index as usize],
+        16..=231 => {
+            let level = |v: u8| if v == 0 { 0 } else { 55 + v * 40 };
+            let i = index - 16;
+            (level(i / 36), level(i / 6 % 6), level(i % 6))
+        }
+        _ => {
+            let v = 8 + (index - 232) * 10;
+            (v, v, v)
+        }
+    }
+}
+
+/// The screen as text, one cell per line: `fg bg flags symbol`, colours as hex, with a
+/// dark terminal's defaults filled in and reversed cells already swapped.
+pub fn dump(buf: &Buffer) -> String {
+    let area = buf.area;
+    let mut out = format!("{} {}\n", area.width, area.height);
+    for y in area.top()..area.bottom() {
+        for x in area.left()..area.right() {
+            let cell = buf.cell((x, y)).expect("inside the buffer");
+            let mut fg = resolve(cell.fg, (204, 204, 204));
+            let mut bg = resolve(cell.bg, (16, 18, 22));
+            if cell.modifier.contains(Modifier::REVERSED) {
+                std::mem::swap(&mut fg, &mut bg);
+            }
+            let bold = if cell.modifier.contains(Modifier::BOLD) { "b" } else { "-" };
+            let symbol = if cell.symbol().is_empty() { " " } else { cell.symbol() };
+            let hex = |(r, g, b): (u8, u8, u8)| format!("{r:02x}{g:02x}{b:02x}");
+            let _ = writeln!(out, "{} {} {bold} {symbol}", hex(fg), hex(bg));
+        }
+    }
+    out
 }
 
 pub async fn run(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
@@ -102,6 +182,8 @@ pub async fn run(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
     let (mut mood, mut line, mut pinned) = (0usize, 0usize, None::<usize>);
     let (mut cursor_at_bottom, mut long_lines, mut thinking) = (true, false, false);
     let mut status = format!("sprites: {source}");
+    let mut snapshot = false;
+    let mut snapshots = 0;
 
     let mut events = EventStream::new();
     let mut timer = tokio::time::interval(Duration::from_millis(50));
@@ -161,6 +243,7 @@ pub async fn run(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
                     }
                     KeyCode::Char('o') => long_lines = !long_lines,
                     KeyCode::Char('c') => cursor_at_bottom = !cursor_at_bottom,
+                    KeyCode::Char('p') => snapshot = true,
                     _ => {}
                 }
             }
@@ -173,16 +256,18 @@ pub async fn run(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
                     line.and_then(|l| l.chars().nth(column as usize)).is_some_and(|c| c != ' ')
                 };
                 avatar.update(stage, cursor_row, &occupied);
+                let mut dumped = None;
                 terminal.draw(|frame| {
                     let area = frame.area();
                     let buf = frame.buffer_mut();
                     if on_stage {
-                        for (row, line) in lines.iter().enumerate() {
-                            text(buf, 0, row as u16, line, Style::new());
-                        }
+                        draw_backdrop(buf, &lines);
                         avatar.render(buf, stage);
                     } else {
                         draw_sheet(buf, stage, avatar.sprites(), tick, scroll);
+                    }
+                    if snapshot {
+                        dumped = Some(dump(buf));
                     }
                     let state = format!(" {status}   [{:?}, {}]", avatar.state(), avatar.form().name);
                     text(buf, 0, area.height.saturating_sub(2), &state, Style::new().fg(Color::Yellow));
@@ -192,7 +277,119 @@ pub async fn run(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
                         frame.set_cursor_position((18, cursor_row));
                     }
                 })?;
+                if let Some(cells) = dumped {
+                    snapshot = false;
+                    snapshots += 1;
+                    let path = std::env::temp_dir().join(format!("giants-drink-gallery-{snapshots}.cells"));
+                    status = match std::fs::write(&path, cells) {
+                        Ok(()) => format!("wrote {}", path.display()),
+                        Err(error) => format!("snapshot failed: {error}"),
+                    };
+                }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sprite::{draw_bubble, wrap, Tail};
+
+    fn set() -> SpriteSet {
+        sprites::parse(&std::fs::read_to_string("assets/jane.sprites").unwrap()).unwrap()
+    }
+
+    /// A screen full of shell output, with a highlighted bar like `less` shows.
+    fn shell_screen(area: Rect) -> Buffer {
+        let mut buf = Buffer::empty(area);
+        draw_backdrop(&mut buf, &backdrop(area, true, true));
+        let bar = Style::new().add_modifier(Modifier::REVERSED);
+        text(&mut buf, 0, 5, &format!("{:width$}", " notes.txt (END) ", width = area.width as usize), bar);
+        buf
+    }
+
+    #[test]
+    fn dump_resolves_colours_and_reversal() {
+        let mut buf = Buffer::empty(Rect::new(0, 0, 2, 1));
+        buf.cell_mut((0, 0)).unwrap().set_char('x').set_style(Style::new().fg(Color::Rgb(1, 2, 3)));
+        buf.cell_mut((1, 0)).unwrap().set_char('y').set_style(Style::new().add_modifier(Modifier::REVERSED));
+        assert_eq!(dump(&buf), "2 1\n010203 101216 - x\n101216 cccccc - y\n");
+    }
+
+    /// Writes cell dumps of the sheet, the growth stages and the bubble in every mood to
+    /// `GIANTS_DRINK_SNAPSHOTS` (default `target/snapshots`). Turn them into pictures with
+    /// `python3 tools/cells_to_png.py target/snapshots/*.cells`.
+    #[test]
+    #[ignore]
+    fn snapshots() {
+        let dir = std::env::var("GIANTS_DRINK_SNAPSHOTS").unwrap_or_else(|_| "target/snapshots".into());
+        std::fs::create_dir_all(&dir).unwrap();
+        let save = |name: &str, buf: &Buffer| std::fs::write(format!("{dir}/{name}.cells"), dump(buf)).unwrap();
+        let set = set();
+
+        // The sheet, tall enough for every form.
+        let height = set.forms.iter().map(|f| f.height.div_ceil(2) + 4).sum::<u16>() + 2;
+        let area = Rect::new(0, 0, 124, height);
+        let mut buf = Buffer::empty(area);
+        draw_sheet(&mut buf, area, &set, 0, 0);
+        save("sheet", &buf);
+
+        // Each growth stage, and each candidate, over shell output in two animation frames.
+        let area = Rect::new(0, 0, 100, 24);
+        let mut buf = shell_screen(area);
+        let mut x = 2;
+        for form in &set.forms {
+            for (row, tick) in [(1, 0), (12, form.ticks)] {
+                let picture = set.picture(form, tick, "neutral", None);
+                draw_image(&mut buf, area, &picture, x, row * 2 + 1);
+            }
+            text(&mut buf, x as u16, 22, &form.name, Style::new().fg(Color::Yellow));
+            x += form.width as i32 + 4;
+        }
+        save("growth", &buf);
+
+        // Every mood and overlay on the full form, over text, at whole and half rows.
+        let full = set.forms.iter().find(|f| f.name == "full").unwrap();
+        let mut buf = shell_screen(area);
+        let faces = MOODS.iter().map(|m| (*m, None)).chain(OVERLAYS.iter().map(|o| ("neutral", Some(*o))));
+        for (i, (mood, overlay)) in faces.enumerate() {
+            let x = 2 + i as i32 * (full.width as i32 + 1);
+            draw_image(&mut buf, area, &set.picture(full, 0, mood, overlay), x, 2 + (i as i32 % 2));
+            text(&mut buf, x as u16, 13, overlay.unwrap_or(mood), Style::new().fg(Color::Yellow));
+        }
+        save("moods", &buf);
+
+        // The avatar speaking each mood's line, from her real speaking spot.
+        for (i, mood) in Mood::ALL.iter().enumerate() {
+            let mut avatar = Avatar::new(set.clone());
+            avatar.pin_form(set.forms.iter().position(|f| f.name == "full"));
+            avatar.appear(area);
+            let lines = backdrop(area, true, true);
+            let occupied = |c: u16, r: u16| lines.get(r as usize).and_then(|l| l.chars().nth(c as usize)).is_some_and(|c| c != ' ');
+            avatar.say("warming up", Mood::Neutral, area);
+            for _ in 0..400 {
+                avatar.update(area, 23, &occupied);
+            }
+            avatar.say(LINES[(i + 1) % LINES.len()], *mood, area);
+            for _ in 0..120 {
+                avatar.update(area, 23, &occupied);
+            }
+            let mut buf = shell_screen(area);
+            avatar.render(&mut buf, area);
+            save(&format!("speak-{}", mood.name()), &buf);
+        }
+
+        // Bubbles alone over text, to judge the frame and the code style.
+        let mut buf = shell_screen(area);
+        let mut y = 1;
+        for (i, line) in LINES.iter().enumerate().skip(1) {
+            let lines = wrap(line, 40);
+            let tint = set.tint(Mood::ALL[i % 5].name(), None);
+            let (x, tail) = if i % 2 == 0 { (4, Tail::Left(0)) } else { (54, Tail::Right(1)) };
+            draw_bubble(&mut buf, area, (x, y), &lines, usize::MAX, tint, Some(tail));
+            y += lines.len() as u16 + 1;
+        }
+        save("bubbles", &buf);
     }
 }

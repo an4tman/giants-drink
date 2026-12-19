@@ -1,33 +1,90 @@
-//! Sprite data: Jane's forms, faces and growth order, read from a text file.
+//! Sprite data: Jane's palette, forms, faces and growth order, read from a text file.
 //!
-//! The format is described at the top of `assets/jane.sprites`.
+//! The format is described at the top of `assets/jane.sprites`. Forms are pixel art: one
+//! character per pixel, each a key into the palette. Faces are small patches laid over a
+//! form, so an expression is drawn once per face set rather than once per body.
 
 use std::collections::HashMap;
 
 use anyhow::{anyhow, bail, Context, Result};
-use ratatui::style::Color;
 
 pub const EMBEDDED: &str = include_str!("../assets/jane.sprites");
 const LOCAL_FILE: &str = "assets/jane.sprites";
 pub const MOODS: [&str; 5] = ["neutral", "curious", "amused", "smug", "alarmed"];
 pub const OVERLAYS: [&str; 2] = ["blink", "thinking"];
 
-/// One line of `[faces]`. `None` keeps whatever the mood underneath has.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct Face {
-    left: Option<char>,
-    right: Option<char>,
-    mouth: Option<char>,
-    tint: Option<Color>,
+pub type Rgb = (u8, u8, u8);
+
+/// A rectangle of palette keys; `None` is see-through.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Grid {
+    pub width: u16,
+    pub height: u16,
+    keys: Vec<Option<char>>,
 }
 
-/// A face ready to draw: a mood, with an overlay such as a blink applied on top.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Look {
-    pub left: char,
-    pub right: char,
-    pub mouth: char,
-    pub tint: Color,
+impl Grid {
+    fn from_rows(rows: &[String]) -> Grid {
+        let width = rows.iter().map(|r| r.chars().count()).max().unwrap_or(0);
+        let mut keys = Vec::with_capacity(width * rows.len());
+        for row in rows {
+            let mut cells: Vec<Option<char>> = row.chars().map(key).collect();
+            cells.resize(width, None);
+            keys.extend(cells);
+        }
+        Grid { width: width as u16, height: rows.len() as u16, keys }
+    }
+
+    fn pad(&mut self, width: u16, height: u16) {
+        let mut keys = vec![None; width as usize * height as usize];
+        for y in 0..self.height as usize {
+            for x in 0..self.width as usize {
+                keys[y * width as usize + x] = self.keys[y * self.width as usize + x];
+            }
+        }
+        (self.width, self.height, self.keys) = (width, height, keys);
+    }
+
+    pub fn get(&self, x: u16, y: u16) -> Option<char> {
+        if x >= self.width || y >= self.height {
+            return None;
+        }
+        self.keys[y as usize * self.width as usize + x as usize]
+    }
+}
+
+/// '.' and ' ' are see-through; anything else is a palette key.
+fn key(c: char) -> Option<char> {
+    (c != '.' && c != ' ').then_some(c)
+}
+
+/// A finished picture: one colour or nothing per pixel.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Image {
+    pub width: u16,
+    pub height: u16,
+    pub px: Vec<Option<Rgb>>,
+}
+
+impl Image {
+    pub fn get(&self, x: i32, y: i32) -> Option<Rgb> {
+        if x < 0 || y < 0 || x >= self.width as i32 || y >= self.height as i32 {
+            return None;
+        }
+        self.px[y as usize * self.width as usize + x as usize]
+    }
+
+    /// Mix every pixel towards a colour by `amount` (0 to 1); used for the growth flash.
+    pub fn blend(&mut self, to: Rgb, amount: f32) {
+        for px in self.px.iter_mut().flatten() {
+            *px = mix(*px, to, amount);
+        }
+    }
+}
+
+pub fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
+    let m = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t).round() as u8;
+    (m(a.0, b.0), m(a.1, b.1), m(a.2, b.2))
 }
 
 #[derive(Clone, Debug)]
@@ -35,30 +92,63 @@ pub struct Form {
     pub name: String,
     /// Screen ticks each frame stays up.
     pub ticks: u64,
-    /// Every frame is padded to `width` by `height`.
-    pub frames: Vec<Vec<Vec<char>>>,
+    /// Every frame is padded to `width` by `height` pixels.
+    pub frames: Vec<Grid>,
     pub width: u16,
     pub height: u16,
+    /// The face set drawn on this form and where its patches go (top-left pixel).
+    pub face: Option<(String, u16, u16)>,
+}
+
+/// A mood or overlay's colouring: the bubble's tint and palette keys it recolours.
+#[derive(Clone, Debug, Default)]
+struct Shade {
+    tint: Option<Rgb>,
+    swaps: HashMap<char, Rgb>,
 }
 
 #[derive(Clone, Debug)]
 pub struct SpriteSet {
-    faces: HashMap<String, Face>,
+    palette: HashMap<char, Rgb>,
+    shades: HashMap<String, Shade>,
+    /// Patches by (face set, mood or overlay).
+    faces: HashMap<(String, String), Grid>,
     pub forms: Vec<Form>,
     /// (index into `forms`, times spoken before she takes that form), in rising order.
     pub growth: Vec<(usize, u32)>,
 }
 
 impl SpriteSet {
-    pub fn look(&self, mood: &str, overlay: Option<&str>) -> Look {
-        let base = self.faces.get(mood).copied().unwrap_or_default();
-        let over = overlay.and_then(|name| self.faces.get(name)).copied().unwrap_or_default();
-        Look {
-            left: over.left.or(base.left).unwrap_or('o'),
-            right: over.right.or(base.right).unwrap_or('o'),
-            mouth: over.mouth.or(base.mouth).unwrap_or('-'),
-            tint: over.tint.or(base.tint).unwrap_or(Color::Cyan),
+    /// The accent colour for a mood, with an overlay such as `thinking` on top.
+    pub fn tint(&self, mood: &str, overlay: Option<&str>) -> Rgb {
+        let over = overlay.and_then(|o| self.shades.get(o)).and_then(|s| s.tint);
+        over.or_else(|| self.shades.get(mood).and_then(|s| s.tint)).unwrap_or((120, 220, 255))
+    }
+
+    /// One frame of a form wearing a mood's face, with an overlay (blink, thinking) on top.
+    pub fn picture(&self, form: &Form, tick: u64, mood: &str, overlay: Option<&str>) -> Image {
+        let frame = &form.frames[(tick / form.ticks) as usize % form.frames.len()];
+        let mut keys = frame.keys.clone();
+        if let Some((set, fx, fy)) = &form.face {
+            let patches = [Some(mood), overlay].into_iter().flatten();
+            for patch in patches.filter_map(|name| self.faces.get(&(set.clone(), name.to_string()))) {
+                for y in 0..patch.height {
+                    for x in 0..patch.width {
+                        let (px, py) = (fx + x, fy + y);
+                        if let Some(k) = patch.get(x, y).filter(|_| px < form.width && py < form.height) {
+                            keys[py as usize * form.width as usize + px as usize] = Some(k);
+                        }
+                    }
+                }
+            }
         }
+        let shades = [Some(mood), overlay].into_iter().flatten().filter_map(|n| self.shades.get(n));
+        let mut palette = self.palette.clone();
+        for shade in shades {
+            palette.extend(shade.swaps.iter().map(|(k, v)| (*k, *v)));
+        }
+        let px = keys.iter().map(|k| k.and_then(|k| palette.get(&k).copied())).collect();
+        Image { width: form.width, height: form.height, px }
     }
 
     /// The form she has grown into after speaking `spoken` times.
@@ -68,142 +158,210 @@ impl SpriteSet {
     }
 }
 
-fn colour(token: &str) -> Result<Color> {
+fn colour(token: &str) -> Result<Rgb> {
     let hex = token.strip_prefix('#').filter(|h| h.len() == 6 && h.is_ascii());
     let hex = hex.ok_or_else(|| anyhow!("colour must look like #78dcff, got '{token}'"))?;
     let part = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16);
     match (part(0), part(2), part(4)) {
-        (Ok(r), Ok(g), Ok(b)) => Ok(Color::Rgb(r, g, b)),
+        (Ok(r), Ok(g), Ok(b)) => Ok((r, g, b)),
         _ => bail!("colour must look like #78dcff, got '{token}'"),
     }
 }
 
-fn glyph(token: &str) -> Result<Option<char>> {
+fn single_char(token: &str) -> Option<char> {
     let mut chars = token.chars();
-    match (chars.next(), chars.next()) {
-        (Some('='), None) => Ok(None),
-        (Some(c), None) => Ok(Some(c)),
-        _ => bail!("expected a single character, got '{token}'"),
-    }
+    chars.next().filter(|_| chars.next().is_none())
 }
 
-fn face(tokens: &[&str]) -> Result<Face> {
-    if tokens.len() < 3 || tokens.len() > 4 {
-        bail!("a face is: name left right mouth [colour]");
+fn shade(tokens: &[&str]) -> Result<Shade> {
+    let Some(tint) = tokens.first() else { bail!("a mood is: name tint [key=colour ...]") };
+    let tint = if *tint == "=" { None } else { Some(colour(tint)?) };
+    let mut swaps = HashMap::new();
+    for token in &tokens[1..] {
+        let (k, c) = token.split_once('=').ok_or_else(|| anyhow!("expected key=colour, got '{token}'"))?;
+        let k = single_char(k).ok_or_else(|| anyhow!("a palette key is one character, got '{k}'"))?;
+        swaps.insert(k, colour(c)?);
     }
-    Ok(Face {
-        left: glyph(tokens[0])?,
-        right: glyph(tokens[1])?,
-        mouth: glyph(tokens[2])?,
-        tint: tokens.get(3).map(|t| colour(t)).transpose()?,
-    })
+    Ok(Shade { tint, swaps })
 }
 
 enum Section {
     None,
-    Faces,
+    Palette,
+    Moods,
     Growth,
     Form,
+    Face,
+}
+
+/// Rows of pixels as read, with the line each came from, for error messages.
+#[derive(Default)]
+struct RawGrid {
+    rows: Vec<String>,
+    lines: Vec<usize>,
+}
+
+impl RawGrid {
+    fn check(&self, palette: &HashMap<char, Rgb>) -> Result<Grid> {
+        for (row, line) in self.rows.iter().zip(&self.lines) {
+            if let Some(bad) = row.chars().filter_map(key).find(|k| !palette.contains_key(k)) {
+                bail!("line {line}: '{bad}' is not in [palette]");
+            }
+        }
+        Ok(Grid::from_rows(&self.rows))
+    }
+}
+
+struct RawForm {
+    name: String,
+    line: usize,
+    ticks: u64,
+    face: Option<(String, u16, u16)>,
+    frames: Vec<RawGrid>,
 }
 
 pub fn parse(text: &str) -> Result<SpriteSet> {
-    let mut faces = HashMap::new();
-    let mut growth_names: Vec<(String, u32)> = Vec::new();
-    // Each form as (name, ticks, frames of rows); the last frame is the one being read.
-    let mut raw: Vec<(String, u64, Vec<Vec<String>>)> = Vec::new();
+    let mut palette = HashMap::new();
+    let mut shades = HashMap::new();
+    let mut growth_names: Vec<(String, u32, usize)> = Vec::new();
+    let mut forms_raw: Vec<RawForm> = Vec::new();
+    let mut faces_raw: Vec<((String, String), usize, RawGrid)> = Vec::new();
     let mut section = Section::None;
 
     for (index, line) in text.lines().enumerate() {
+        let number = index + 1;
         let line = line.trim_end();
-        let at = || format!("line {}", index + 1);
+        let at = || format!("line {number}");
         if line.starts_with('#') || line.trim().is_empty() {
             continue;
         }
-        if line == "[faces]" {
-            section = Section::Faces;
-            continue;
-        }
-        if line == "[growth]" {
-            section = Section::Growth;
-            continue;
-        }
-        if let Some(name) = line.strip_prefix("[form ").and_then(|l| l.strip_suffix(']')) {
-            let name = name.trim().to_string();
-            if raw.iter().any(|(other, ..)| *other == name) {
-                bail!("{}: form '{name}' is defined twice", at());
-            }
-            raw.push((name, 6, vec![Vec::new()]));
-            section = Section::Form;
+        if let Some(header) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+            let words: Vec<&str> = header.split_whitespace().collect();
+            section = match words[..] {
+                ["palette"] => Section::Palette,
+                ["moods"] => Section::Moods,
+                ["growth"] => Section::Growth,
+                ["form", name] => {
+                    if forms_raw.iter().any(|f| f.name == name) {
+                        bail!("{}: form '{name}' is defined twice", at());
+                    }
+                    let frames = vec![RawGrid::default()];
+                    forms_raw.push(RawForm { name: name.into(), line: number, ticks: 6, face: None, frames });
+                    Section::Form
+                }
+                ["face", set, name] => {
+                    if !MOODS.contains(&name) && !OVERLAYS.contains(&name) {
+                        bail!("{}: '{name}' is not a mood or an overlay", at());
+                    }
+                    let id = (set.to_string(), name.to_string());
+                    if faces_raw.iter().any(|(other, ..)| *other == id) {
+                        bail!("{}: face '{set} {name}' is defined twice", at());
+                    }
+                    faces_raw.push((id, number, RawGrid::default()));
+                    Section::Face
+                }
+                _ => bail!("{}: unknown section [{header}]", at()),
+            };
             continue;
         }
         let tokens: Vec<&str> = line.split_whitespace().collect();
         match section {
             Section::None => bail!("{}: text before the first [section]", at()),
-            Section::Faces => {
-                faces.insert(tokens[0].to_string(), face(&tokens[1..]).with_context(at)?);
+            Section::Palette => {
+                let k = single_char(tokens[0]).filter(|k| key(*k).is_some() && !"#[".contains(*k));
+                let k = k.ok_or_else(|| anyhow!("{}: a palette key is one character, not '.', '#' or '['", at()))?;
+                let c = tokens.get(1).ok_or_else(|| anyhow!("{}: expected 'key colour'", at()))?;
+                palette.insert(k, colour(c).with_context(at)?);
+            }
+            Section::Moods => {
+                let name = tokens[0];
+                if !MOODS.contains(&name) && !OVERLAYS.contains(&name) {
+                    bail!("{}: '{name}' is not a mood or an overlay", at());
+                }
+                shades.insert(name.to_string(), shade(&tokens[1..]).with_context(at)?);
             }
             Section::Growth => {
                 let count = tokens.get(1).and_then(|t| t.parse().ok());
                 let count = count.ok_or_else(|| anyhow!("{}: expected 'form count'", at()))?;
-                growth_names.push((tokens[0].to_string(), count));
+                growth_names.push((tokens[0].to_string(), count, number));
             }
             Section::Form => {
-                let (_, ticks, frames) = raw.last_mut().expect("a form is open");
-                if let ["ticks", n] = tokens[..] {
-                    *ticks = n.parse::<u64>().ok().filter(|n| *n > 0).with_context(at)?;
-                } else if line == "---" {
-                    frames.push(Vec::new());
-                } else {
-                    frames.last_mut().expect("a frame is open").push(line.to_string());
+                let form = forms_raw.last_mut().expect("a form is open");
+                match tokens[..] {
+                    ["ticks", n] => form.ticks = n.parse::<u64>().ok().filter(|n| *n > 0).with_context(at)?,
+                    ["face", set, x, y] => {
+                        let (x, y) = x.parse().ok().zip(y.parse().ok()).with_context(|| {
+                            format!("{}: expected 'face set x y' with pixel numbers", at())
+                        })?;
+                        form.face = Some((set.to_string(), x, y));
+                    }
+                    _ if line == "---" => form.frames.push(RawGrid::default()),
+                    _ => {
+                        let frame = form.frames.last_mut().expect("a frame is open");
+                        frame.rows.push(line.to_string());
+                        frame.lines.push(number);
+                    }
                 }
+            }
+            Section::Face => {
+                let (_, _, grid) = faces_raw.last_mut().expect("a face is open");
+                grid.rows.push(line.to_string());
+                grid.lines.push(number);
             }
         }
     }
 
+    if palette.is_empty() {
+        bail!("[palette] is missing or empty");
+    }
     for name in MOODS {
-        let face = faces.get(name).ok_or_else(|| anyhow!("[faces] is missing '{name}'"))?;
-        if face.left.is_none() || face.right.is_none() || face.mouth.is_none() || face.tint.is_none() {
-            bail!("face '{name}' is a mood, so it needs all three glyphs and a colour");
+        let shade = shades.get(name).ok_or_else(|| anyhow!("[moods] is missing '{name}'"))?;
+        if shade.tint.is_none() {
+            bail!("'{name}' is a mood, so it needs a tint colour, not '='");
         }
     }
     for name in OVERLAYS {
-        if !faces.contains_key(name) {
-            bail!("[faces] is missing '{name}'");
+        shades.entry(name.to_string()).or_default();
+    }
+
+    let mut faces = HashMap::new();
+    for (id, line, raw) in faces_raw {
+        if raw.rows.is_empty() {
+            bail!("line {line}: face '{} {}' has no rows", id.0, id.1);
         }
+        faces.insert(id, raw.check(&palette)?);
     }
 
     let mut forms = Vec::new();
-    for (name, ticks, frames) in raw {
-        if frames.iter().any(Vec::is_empty) {
-            bail!("form '{name}' has an empty frame");
+    for raw in forms_raw {
+        if raw.frames.iter().any(|f| f.rows.is_empty()) {
+            bail!("line {}: form '{}' has an empty frame", raw.line, raw.name);
         }
-        let width = frames.iter().flatten().map(|row| row.chars().count()).max().unwrap_or(0);
-        let height = frames.iter().map(Vec::len).max().unwrap_or(0);
-        let frames = frames
-            .iter()
-            .map(|frame| {
-                let mut rows: Vec<Vec<char>> = frame
-                    .iter()
-                    .map(|row| {
-                        let mut cells: Vec<char> = row.chars().collect();
-                        cells.resize(width, ' ');
-                        cells
-                    })
-                    .collect();
-                rows.resize(height, vec![' '; width]);
-                rows
-            })
-            .collect();
-        forms.push(Form { name, ticks, frames, width: width as u16, height: height as u16 });
+        let mut frames = raw.frames.iter().map(|f| f.check(&palette)).collect::<Result<Vec<_>>>()?;
+        let width = frames.iter().map(|f| f.width).max().unwrap_or(0);
+        let height = frames.iter().map(|f| f.height).max().unwrap_or(0);
+        frames.iter_mut().for_each(|f| f.pad(width, height));
+        if let Some((set, x, y)) = &raw.face {
+            for mood in MOODS {
+                let patch = faces.get(&(set.clone(), mood.to_string()));
+                let patch = patch.ok_or_else(|| {
+                    anyhow!("line {}: form '{}' wears face set '{set}', which has no '{mood}'", raw.line, raw.name)
+                })?;
+                if x + patch.width > width || y + patch.height > height {
+                    bail!("line {}: face '{set} {mood}' does not fit inside form '{}' at {x},{y}", raw.line, raw.name);
+                }
+            }
+        }
+        forms.push(Form { name: raw.name, ticks: raw.ticks, frames, width, height, face: raw.face });
     }
     if forms.is_empty() {
         bail!("no [form ...] sections");
     }
 
     let mut growth = Vec::new();
-    for (name, after) in growth_names {
+    for (name, after, line) in growth_names {
         let form = forms.iter().position(|f| f.name == name);
-        growth.push((form.ok_or_else(|| anyhow!("[growth] names unknown form '{name}'"))?, after));
+        growth.push((form.ok_or_else(|| anyhow!("line {line}: [growth] names unknown form '{name}'"))?, after));
     }
     if growth.first().map(|(_, after)| *after) != Some(0) {
         bail!("[growth] must start with a form at 0");
@@ -211,7 +369,7 @@ pub fn parse(text: &str) -> Result<SpriteSet> {
     if growth.windows(2).any(|pair| pair[0].1 >= pair[1].1) {
         bail!("[growth] counts must rise");
     }
-    Ok(SpriteSet { faces, forms, growth })
+    Ok(SpriteSet { palette, shades, faces, forms, growth })
 }
 
 /// Load the sprites and say where they came from: the file named by
@@ -235,6 +393,45 @@ pub fn load() -> Result<(SpriteSet, String)> {
 mod tests {
     use super::*;
 
+    const SMALL: &str = "\
+[palette]
+a #ff0000
+b #00ff00
+e #0000ff
+
+[moods]
+neutral  #111111
+curious  #222222
+amused   #333333
+smug     #444444
+alarmed  #555555  a=#ffffff
+blink    =
+thinking #999999
+
+[growth]
+dot 0
+
+[form dot]
+ticks 2
+face f 1 1
+.aa.
+abba
+.aa.
+
+[face f neutral]
+bb
+[face f curious]
+eb
+[face f amused]
+be
+[face f smug]
+ee
+[face f alarmed]
+.e
+[face f blink]
+a.
+";
+
     #[test]
     fn built_in_sprites_parse_and_grow_from_spark_to_full() {
         let set = parse(EMBEDDED).unwrap();
@@ -243,30 +440,54 @@ mod tests {
         assert_eq!(set.forms[set.form_for(4)].name, "sketch");
         assert_eq!(set.forms[set.form_for(99)].name, "full");
         let full = &set.forms[set.form_for(99)];
-        assert_eq!((full.width, full.height), (9, 5));
+        assert!((12..=16).contains(&full.width), "full is {} wide", full.width);
         for form in &set.forms {
             for frame in &form.frames {
-                assert_eq!(frame.len(), form.height as usize);
-                assert!(frame.iter().all(|row| row.len() == form.width as usize));
+                assert_eq!((frame.width, frame.height), (form.width, form.height));
+            }
+            // Every mood and overlay can be drawn on every form.
+            for mood in MOODS {
+                for overlay in [None, Some("blink"), Some("thinking")] {
+                    let image = set.picture(form, 0, mood, overlay);
+                    assert!(image.px.iter().any(Option::is_some), "{} {mood} is empty", form.name);
+                }
             }
         }
     }
 
     #[test]
-    fn an_overlay_keeps_what_it_marks_with_equals() {
-        let set = parse(EMBEDDED).unwrap();
-        let plain = set.look("alarmed", None);
-        let blink = set.look("alarmed", Some("blink"));
-        assert_eq!((blink.left, blink.mouth, blink.tint), ('-', plain.mouth, plain.tint));
-        assert_ne!(set.look("neutral", Some("thinking")).tint, set.look("neutral", None).tint);
+    fn faces_lay_over_the_body_and_overlays_over_the_face() {
+        let set = parse(SMALL).unwrap();
+        let dot = &set.forms[0];
+        let (r, g, b) = (Some((255, 0, 0)), Some((0, 255, 0)), Some((0, 0, 255)));
+        let row = |image: &Image, y: i32| (0..4).map(|x| image.get(x, y)).collect::<Vec<_>>();
+        let neutral = set.picture(dot, 0, "neutral", None);
+        assert_eq!(row(&neutral, 0), [None, r, r, None]);
+        assert_eq!(row(&neutral, 1), [r, g, g, r]);
+        let curious = set.picture(dot, 0, "curious", None);
+        assert_eq!(row(&curious, 1), [r, b, g, r]);
+        // '.' in a patch keeps what is below it; a blink keeps the mood's other eye.
+        let blink = set.picture(dot, 0, "curious", Some("blink"));
+        assert_eq!(row(&blink, 1), [r, r, g, r]);
+        // A mood can recolour palette keys, and an overlay with '=' keeps the mood's tint.
+        let alarmed = set.picture(dot, 0, "alarmed", Some("blink"));
+        assert_eq!(alarmed.get(1, 0), Some((255, 255, 255)));
+        assert_eq!(set.tint("alarmed", Some("blink")), (0x55, 0x55, 0x55));
+        assert_eq!(set.tint("alarmed", Some("thinking")), (0x99, 0x99, 0x99));
     }
 
     #[test]
-    fn mistakes_are_reported_with_a_reason() {
-        let broken = EMBEDDED.replace("wisp       1", "ghost      1");
-        assert!(format!("{:#}", parse(&broken).unwrap_err()).contains("unknown form 'ghost'"));
-        let broken = EMBEDDED.replace("#ff8282", "red");
-        assert!(format!("{:#}", parse(&broken).unwrap_err()).contains("line 14"));
+    fn mistakes_are_reported_with_line_and_reason() {
+        let err = |text: &str| format!("{:#}", parse(text).unwrap_err());
+        assert!(err(&SMALL.replace("dot 0", "ghost 0")).contains("unknown form 'ghost'"));
+        assert!(err(&SMALL.replace("#00ff00", "green")).contains("line 3"));
+        let e = err(&SMALL.replace("abba", "abza"));
+        assert!(e.contains("line 22") && e.contains("'z' is not in [palette]"), "{e}");
+        let e = err(&SMALL.replace("[face f smug]\nee\n", ""));
+        assert!(e.contains("no 'smug'"), "{e}");
+        let e = err(&SMALL.replace("face f 1 1", "face f 3 1"));
+        assert!(e.contains("does not fit"), "{e}");
+        assert!(err(&SMALL.replace("[face f smug]", "[face f smirk]")).contains("not a mood"));
         assert!(parse("stray").is_err());
     }
 }
