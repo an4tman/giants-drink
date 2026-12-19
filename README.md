@@ -18,6 +18,7 @@ cargo run
 - `Shift+PageUp` / `Shift+PageDown` scroll back.
 - `GIANTS_DRINK_NO_JANE=1` runs without the model (no API use).
 - `GIANTS_DRINK_DEMO=1` shows the avatar at once with a canned line.
+- `GIANTS_DRINK_IMAGE` picks the container image (default `giants-drink-world`).
 - `GIANTS_DRINK_MODEL` picks the model (default `claude-opus-5-5`).
 - `cargo run -- gallery` shows Jane's sprites and movement with no container and no API use.
 - Sprites are read from `GIANTS_DRINK_SPRITES`, else `assets/jane.sprites` in the current
@@ -39,6 +40,7 @@ cargo run
 | `src/gallery.rs` | The gallery |
 | `src/jane.rs` | Jane's loop: screen in, `world_exec` / `say` tool calls out |
 | `world/Dockerfile` | The machine's starting state |
+| `world/rootfs/` | The opening scene's planted files, copied over the image's root |
 
 Jane sees the visible screen after each Enter, once output has been quiet for 700 ms.
 She acts as root in the container through `docker exec`; the player never sees those commands.

@@ -193,6 +193,13 @@ has no image protocol, so half-blocks are the only art tier for now and the imag
 is dropped. Tab accepts a suggestion, and a small key prompt shows beside it. The
 "wrong details" opening is chosen. The prompt as of commit `46e6407` is the old baseline.
 
+Opening scene, built 2026-12-19: no task is stated. Login shows an epoch last-login from
+0.0.0.0 and "You have mail."; every classic recon command has one wrong detail, and they
+all point at `nobody`, logged in on `pts/-1` since 1970 (`who`, `w`, `ps -ef`, `sudo -l`,
+`id`, `/etc/passwd`, `history`, `uname -a`, `mail`, `man nobody`, `~/dead.letter` dated
+2038). The files are in `world/rootfs/`; the prompt's starting state lists them for Jane and
+tells her to read the first commands as evidence of confident or tentative play.
+
 ## Open decisions
 
 - Does a session end, or is the machine persistent between plays?
