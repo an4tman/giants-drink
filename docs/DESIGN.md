@@ -193,6 +193,22 @@ has no image protocol, so half-blocks are the only art tier for now and the imag
 is dropped. Tab accepts a suggestion, and a small key prompt shows beside it. The
 "wrong details" opening is chosen. The prompt as of commit `46e6407` is the old baseline.
 
+### Pixel art and bubble (item 4), built 2026-12-19
+
+- Jane is half-block pixel art: each cell is two pixels, `▀`/`▄` with a colour per half. A
+  see-through half takes the background of the terminal cell underneath (its glyph is
+  lost); a cell with nothing in it is left alone. She moves and bobs in half-row steps.
+- The file has a palette, mood tints and recolours, and face patches laid over each body,
+  so a new expression is a small patch, not a redrawn body.
+- She comes into focus like a picture loading: spark (a blinking cursor of light), wisp
+  (static in her shape with two glints), sketch (a 2x2 mosaic of her, eyes already sharp),
+  full (14x18 pixels, 14x9 cells: a phosphor drop lit from the upper left, lilac rim,
+  swaying tail, the cursor blinking above her). Candidates `full-round` and `full-flame`.
+- The bubble is a slate panel with half-cell margins, quarter-block corners, a drop shadow,
+  a thin bar in the mood's tint and a wedge tail at her eyes. Backticks become amber code
+  spans that are not broken across lines unless longer than one. Text is up to 40 wide.
+- Still a guess: whether the wisp's static erases too much text under it; tail size.
+
 ## Open decisions
 
 - Does a session end, or is the machine persistent between plays?
