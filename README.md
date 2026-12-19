@@ -19,6 +19,9 @@ cargo run
 - `GIANTS_DRINK_NO_JANE=1` runs without the model (no API use).
 - `GIANTS_DRINK_DEMO=1` shows the avatar at once with a canned line.
 - `GIANTS_DRINK_MODEL` picks the model (default `claude-opus-5-5`).
+- `cargo run -- gallery` shows Jane's sprites and movement with no container and no API use.
+- Sprites are read from `GIANTS_DRINK_SPRITES`, else `assets/jane.sprites` in the current
+  directory, else the copy built into the program.
 - Jane's actions are logged to `giants-drink-jane.log` in the system temp directory.
 
 ## How it fits together
@@ -28,7 +31,10 @@ cargo run
 | `src/shell.rs` | Starts the player's container (no network) on a pseudo-terminal |
 | `src/term.rs` | Paints the `vt100` emulator's grid into the Ratatui frame |
 | `src/keys.rs` | Encodes key presses as terminal bytes |
-| `src/sprite.rs` | Jane's avatar and speech bubble, drawn over the terminal |
+| `src/sprite.rs` | Jane's avatar: movement, growth and speech bubble, drawn over the terminal |
+| `src/sprites.rs` | Reads the sprite file |
+| `assets/jane.sprites` | Her forms, faces and growth order, as editable text |
+| `src/gallery.rs` | The gallery |
 | `src/jane.rs` | Jane's loop: screen in, `world_exec` / `say` tool calls out |
 | `world/Dockerfile` | The machine's starting state |
 

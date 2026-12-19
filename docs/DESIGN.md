@@ -140,9 +140,23 @@ This is expected to be tuned by feel. It only pays off across sessions once the 
 model persists (roadmap stage 2).
 
 ### Next work segment
-1. Gallery mode and sprites as data.
+1. Gallery mode and sprites as data. **Built 2026-12-19.**
 2. Movement states, the thinking tell, and the growing avatar at a larger size.
-3. Forks and noticing aloud in the prompt, tested against the baseline.
+   **Built 2026-12-19; awaiting a playtest.**
+3. Forks and noticing aloud in the prompt, tested against the baseline. Not started.
+
+What was built for 1 and 2, and what is still a guess:
+
+- Sprites live in `assets/jane.sprites`. `cargo run -- gallery` shows every form and face,
+  and a stage where the real avatar code runs over fake shell output.
+- She grows by how often she has spoken: spark (a single flickering dot, shown from the
+  player's first command), wisp at her first line, sketch at her third, full at her fifth.
+  The counts are in the file and are a first guess.
+- The full form is 9 by 5 cells. Two candidates sit in the file for comparison in the
+  gallery: `full-crown` (9 by 6, keeps the spark above her head) and `large` (11 by 6).
+- She speaks from left of centre, high on the screen, and the bubble opens to her right.
+  That spot can cover old output; where she should speak from is not settled.
+- If text covers every possible home she stays at the usual one, on top of the text.
 
 ## Open decisions
 

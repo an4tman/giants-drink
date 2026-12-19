@@ -214,11 +214,13 @@ pub async fn run(
             observation = newer;
         }
         log("observation");
+        let _ = tx.send(AppEvent::JaneThinking(true));
         let attempt = params.clone().add_message(BetaMessageParam::user(describe(&observation)));
         match turn(&client, &container, &tx, attempt).await {
             Ok(next) => params = next,
             // A failed turn is dropped whole, so the history stays valid for the next one.
             Err(error) => log(&format!("turn failed: {error:#}")),
         }
+        let _ = tx.send(AppEvent::JaneThinking(false));
     }
 }

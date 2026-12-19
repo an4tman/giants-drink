@@ -1,0 +1,157 @@
+# Jane's sprites. Edit by hand; `cargo run -- gallery` shows them and reloads on 'r'.
+#
+# A line starting with '#' is a comment. Blank lines are ignored.
+# In a frame: 1 = left eye, 2 = right eye, 3 = mouth.
+# On each row, cells left of the first mark and right of the last are see-through;
+# cells between them are solid. Frames of one form are separated by a line of '---'.
+
+[faces]
+# name     left right mouth  colour      ('=' keeps the current mood's glyph)
+neutral    o    o     ▿      #78dcff
+curious    o    O     ▵      #78dcff
+amused     ^    ^     ▿      #ffd778
+smug       ¬    ¬     ▿      #78dcff
+alarmed    O    O     ▵      #ff8282
+blink      -    -     =
+thinking   ·    ·     ─      #b4a0ff
+
+[growth]
+# form     shown once she has spoken this many times
+spark      0
+wisp       1
+sketch     3
+full       5
+
+[form spark]
+ticks 5
+·
+---
+∙
+---
+•
+---
+∙
+
+[form wisp]
+ticks 6
+1 2
+ ·
+---
+1 2
+·
+---
+1 2
+ ·
+---
+1 2
+  ·
+
+[form sketch]
+ticks 6
+╭┄┄┄╮
+┆1 2┆
+╰┄3┄╯
+  ·
+---
+╭┄┄┄╮
+┆1 2┆
+╰┄3┄╯
+ ·
+---
+╭┄┄┄╮
+┆1 2┆
+╰┄3┄╯
+  ·
+---
+╭┄┄┄╮
+┆1 2┆
+╰┄3┄╯
+   ·
+
+[form full]
+ticks 7
+ ▄▀▀▀▀▀▄
+█  1 2  █
+█   3   █
+ ▀▄▄▄▄▄▀
+   · ·
+---
+ ▄▀▀▀▀▀▄
+█  1 2  █
+█   3   █
+ ▀▄▄▄▄▄▀
+  ·   ·
+---
+ ▄▀▀▀▀▀▄
+█  1 2  █
+█   3   █
+ ▀▄▄▄▄▄▀
+   · ·
+---
+ ▄▀▀▀▀▀▄
+█  1 2  █
+█   3   █
+ ▀▄▄▄▄▄▀
+    ·
+
+# Candidates below are not in [growth]; they only show in the gallery.
+
+[form full-crown]
+ticks 7
+    ·
+ ▄▀▀▀▀▀▄
+█  1 2  █
+█   3   █
+ ▀▄▄▄▄▄▀
+   · ·
+---
+    •
+ ▄▀▀▀▀▀▄
+█  1 2  █
+█   3   █
+ ▀▄▄▄▄▄▀
+  ·   ·
+---
+    ·
+ ▄▀▀▀▀▀▄
+█  1 2  █
+█   3   █
+ ▀▄▄▄▄▄▀
+   · ·
+---
+    ∙
+ ▄▀▀▀▀▀▄
+█  1 2  █
+█   3   █
+ ▀▄▄▄▄▄▀
+    ·
+
+[form large]
+ticks 7
+ ▄▀▀▀▀▀▀▀▄
+█         █
+█  1   2  █
+█    3    █
+ ▀▄▄▄▄▄▄▄▀
+   ·   ·
+---
+ ▄▀▀▀▀▀▀▀▄
+█         █
+█  1   2  █
+█    3    █
+ ▀▄▄▄▄▄▄▄▀
+  ·     ·
+---
+ ▄▀▀▀▀▀▀▀▄
+█         █
+█  1   2  █
+█    3    █
+ ▀▄▄▄▄▄▄▄▀
+   ·   ·
+---
+ ▄▀▀▀▀▀▀▀▄
+█         █
+█  1   2  █
+█    3    █
+ ▀▄▄▄▄▄▄▄▀
+     ·

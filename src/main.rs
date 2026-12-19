@@ -1,9 +1,11 @@
 //! Giant's Drink: a terminal with something living in it.
 
+mod gallery;
 mod jane;
 mod keys;
 mod shell;
 mod sprite;
+mod sprites;
 mod term;
 
 use std::{
@@ -27,6 +29,8 @@ pub enum AppEvent {
     ShellOutput(Vec<u8>),
     ShellExited,
     JaneSay { text: String, mood: sprite::Mood },
+    /// Jane has started (true) or finished (false) working out a reply.
+    JaneThinking(bool),
 }
 
 fn nonzero(n: u16) -> NonZeroU16 {
@@ -39,9 +43,18 @@ async fn main() -> Result<()> {
     let jane_enabled = std::env::var_os("GIANTS_DRINK_NO_JANE").is_none();
     let demo = std::env::var_os("GIANTS_DRINK_DEMO").is_some();
 
+    if std::env::args().nth(1).as_deref() == Some("gallery") {
+        sprites::load()?; // Report a broken sprite file before the screen is taken over.
+        let mut terminal = ratatui::init();
+        let result = gallery::run(&mut terminal).await;
+        ratatui::restore();
+        return result;
+    }
+
+    let (sprites, _) = sprites::load()?;
     let mut terminal = ratatui::init();
     execute!(std::io::stdout(), EnableBracketedPaste)?;
-    let result = run(&mut terminal, &image, jane_enabled, demo).await;
+    let result = run(&mut terminal, &image, jane_enabled, demo, sprites).await;
     let _ = execute!(std::io::stdout(), DisableBracketedPaste);
     ratatui::restore();
 
@@ -62,6 +75,7 @@ async fn run(
     image: &str,
     jane_enabled: bool,
     demo: bool,
+    sprites: sprites::SpriteSet,
 ) -> Result<Option<String>> {
     let size = terminal.size()?;
     let mut area = Rect::new(0, 0, size.width, size.height);
@@ -76,7 +90,7 @@ async fn run(
         tokio::spawn(jane::run(shell.container.clone(), observe_rx, app_tx.clone()));
     }
 
-    let mut avatar = sprite::Avatar::default();
+    let mut avatar = sprite::Avatar::new(sprites);
     if demo {
         avatar.say("this is only a test. carry on.", sprite::Mood::Amused, area);
     }
@@ -144,11 +158,16 @@ async fn run(
                     return Ok(quick.then(|| parser.screen().contents()));
                 }
                 AppEvent::JaneSay { text, mood } => avatar.say(&text, mood, area),
+                AppEvent::JaneThinking(thinking) => avatar.set_thinking(thinking),
             },
             _ = tick.tick() => {
                 if let Some(session_start) = awaiting_quiet {
                     if last_activity.elapsed() > Duration::from_millis(700) {
                         awaiting_quiet = None;
+                        // Her first sign of life: a flicker once the player has run something.
+                        if !session_start && jane_enabled {
+                            avatar.appear(area);
+                        }
                         let _ = observe_tx.send(jane::Observation {
                             screen: parser.screen().contents().trim_end().to_string(),
                             session_start,
@@ -157,7 +176,11 @@ async fn run(
                     }
                 }
                 let (cursor_row, cursor_col) = parser.screen().cursor_position();
-                avatar.update(area, cursor_row);
+                let screen = parser.screen();
+                let occupied = |column: u16, row: u16| {
+                    screen.cell(row, column).is_some_and(|cell| cell.has_contents())
+                };
+                avatar.update(area, cursor_row, &occupied);
                 terminal.draw(|frame| {
                     let screen = parser.screen();
                     term::draw(screen, frame.buffer_mut(), area);
