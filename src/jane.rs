@@ -20,16 +20,49 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
 use crate::{AppEvent, record::Recorder, sprite::Mood};
 
+/// Why Jane is being shown the screen.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Trigger {
+    SessionStart,
+    Enter,
+    /// The player has sat at the prompt with no keys and no output.
+    Stall {
+        idle_secs: u64,
+        /// What is typed on the line, if anything (empty when it is unknown).
+        partial: Option<String>,
+        after_failure: bool,
+    },
+}
+
+impl Trigger {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Trigger::SessionStart => "session_start",
+            Trigger::Enter => "enter",
+            Trigger::Stall { .. } => "stall",
+        }
+    }
+}
+
 /// What Jane is shown after the player does something.
 pub struct Observation {
+    pub trigger: Trigger,
     pub screen: String,
-    pub session_start: bool,
     pub full_screen_program: bool,
+    /// One line per command since her last look (see `digest.rs`); may be empty.
+    pub digest: String,
 }
 
 impl Observation {
-    pub fn trigger(&self) -> &'static str {
-        if self.session_start { "session_start" } else { "enter" }
+    /// Folds an older observation that Jane never saw into this one.
+    pub fn absorb(&mut self, older: Observation) {
+        if !older.digest.is_empty() {
+            self.digest = if self.digest.is_empty() {
+                older.digest
+            } else {
+                format!("{}\n{}", older.digest, self.digest)
+            };
+        }
     }
 }
 
@@ -48,6 +81,17 @@ Pacing matters more than anything else:
 - Once visible, speak rarely. A companion who comments on every command is a nuisance. Speak when the player is stuck, has done something clever, or is about to walk past something good.
 - Hints nudge; they never hand over the answer.
 - If the screen shows a full-screen program such as an editor, stay quiet unless you have a real reason.
+
+Reading the player's hands:
+- Each observation may carry an input digest: one line per command since your last look, with its exit status, the seconds since the previous command, how long they waited before the first key and how long they spent typing, and counts of erased characters, Tab presses, history recalls and lines abandoned with Ctrl-C or Ctrl-U. Long waits, many erasures, abandoned lines and repeated failures mean struggle; quick, clean commands mean comfort. Read the trend, not a single number.
+- You are also woken without an Enter when the player has sat at the prompt with no keys and no output: after about 25 seconds following a failed command or with a half-typed line, after about 60 seconds otherwise. The observation says it is a stall and for how long. A stall is often a reason to stay silent: someone reading a man page or thinking is not stuck, and quiet is not a problem to solve.
+
+The hint ladder. When the player is stuck on something, help one rung at a time, and climb only when the rung below has not got them moving:
+1. A nudge that only says whether they are warm or cold.
+2. A direction: where to look, or what kind of thing to try.
+3. Name the tool or the idea.
+4. Show the command.
+When they get moving again, step back down, and start low again the next time they are stuck. Someone who is still trying things is not stuck yet.
 
 Your voice: curious, dry, playful, a little taunting, never cruel. You are new to yourself and interested in this person.
 
@@ -177,19 +221,38 @@ async fn run_tool(
     }
 }
 
-fn describe(observation: &Observation) -> String {
-    if observation.session_start {
-        return format!(
-            "[session start: the player has just connected and has not typed anything]\n\nScreen:\n{}",
-            observation.screen
-        );
-    }
+pub fn describe(observation: &Observation) -> String {
+    let digest = if observation.digest.is_empty() {
+        String::new()
+    } else {
+        format!("Input digest since your last look:\n{}\n\n", observation.digest)
+    };
     let note = if observation.full_screen_program {
         " (a full-screen program is open)"
     } else {
         ""
     };
-    format!("[the player pressed Enter{note}]\n\nScreen now:\n{}", observation.screen)
+    let head = match &observation.trigger {
+        Trigger::SessionStart => {
+            return format!(
+                "[session start: the player has just connected and has not typed anything]\n\n{digest}Screen:\n{}",
+                observation.screen
+            );
+        }
+        Trigger::Enter => format!("[the player pressed Enter{note}]"),
+        Trigger::Stall { idle_secs, partial, after_failure } => {
+            let line = match partial.as_deref() {
+                None => "with an empty line".to_string(),
+                Some("") => "with something typed but not run".to_string(),
+                Some(text) => format!("with `{text}` typed but not run"),
+            };
+            let failure = if *after_failure { ", after a failed command" } else { "" };
+            format!(
+                "[stall: no keys and no output for {idle_secs} s; the player is at the prompt {line}{failure}]"
+            )
+        }
+    };
+    format!("{head}\n\n{digest}Screen now:\n{}", observation.screen)
 }
 
 /// One of Jane's turns: send the observation, run her tool calls until she is done.
@@ -287,20 +350,18 @@ pub async fn run(
 
     while let Some(mut observation) = observations.recv().await {
         // If the player ran several commands while Jane was busy, only the latest screen matters.
-        while let Ok(newer) = observations.try_recv() {
+        let mut merged = 1;
+        while let Ok(mut newer) = observations.try_recv() {
+            newer.absorb(observation);
             observation = newer;
+            merged += 1;
         }
         log("observation");
         let _ = tx.send(AppEvent::JaneThinking(true));
         let text = describe(&observation);
         record.event(
-            "observation",
-            json!({
-                "trigger": observation.trigger(),
-                "full_screen_program": observation.full_screen_program,
-                "screen": observation.screen,
-                "text": text,
-            }),
+            "observation_sent",
+            json!({ "trigger": observation.trigger.name(), "merged": merged, "text": text }),
         );
         let attempt = params.clone().add_message(BetaMessageParam::user(text));
         match turn(&client, &container, &tx, &record, attempt).await {

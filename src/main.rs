@@ -1,5 +1,6 @@
 //! Giant's Drink: a terminal with something living in it.
 
+mod digest;
 mod gallery;
 mod jane;
 mod keys;
@@ -39,6 +40,64 @@ pub enum AppEvent {
 
 fn nonzero(n: u16) -> NonZeroU16 {
     NonZeroU16::new(n.max(1)).expect("at least one")
+}
+
+/// Seconds from an environment variable, else the default.
+fn env_seconds(name: &str, default: f64) -> Duration {
+    let secs = std::env::var(name).ok().and_then(|v| v.trim().parse::<f64>().ok());
+    Duration::from_secs_f64(secs.filter(|s| s.is_finite() && *s > 0.0).unwrap_or(default))
+}
+
+/// What the app knows about the player's command line.
+struct Prompt<'a> {
+    screen: &'a vt100::Screen,
+    tracker: &'a digest::Tracker,
+    /// Where typing starts, if the shell has marked it and it is still on screen.
+    start: Option<(u16, u16)>,
+    /// The shell has gone quiet since the last Enter (the fallback without marks).
+    quiet: bool,
+}
+
+impl<'a> Prompt<'a> {
+    fn new(parser: &'a vt100::Parser<digest::Marks>, tracker: &'a digest::Tracker, quiet: bool) -> Self {
+        let screen = parser.screen();
+        let start = tracker.line_start(parser.callbacks().scrolled(screen));
+        Self { screen, tracker, start, quiet }
+    }
+
+    /// A prompt is waiting for input, outside any full-screen program.
+    fn ready(&self) -> bool {
+        if self.screen.alternate_screen() || self.screen.scrollback() > 0 {
+            return false;
+        }
+        if self.tracker.marks_seen { self.tracker.at_marked_prompt() } else { self.quiet }
+    }
+
+    /// What is typed after the prompt, when the shell has marked where typing starts.
+    fn text(&self) -> Option<String> {
+        let (row, col) = self.start?;
+        let (cursor_row, _) = self.screen.cursor_position();
+        let (_, cols) = self.screen.size();
+        Some(self.screen.contents_between(row, col, cursor_row.max(row), cols.get()))
+    }
+
+    /// Nothing is typed on the line.
+    fn empty(&self) -> bool {
+        if self.tracker.at_marked_prompt() {
+            self.start.is_some_and(|at| self.screen.cursor_position() == at)
+                && self.text().is_some_and(|t| t.trim().is_empty())
+        } else {
+            self.tracker.typed() == 0
+        }
+    }
+
+    /// What is typed, for a stall: `Some("")` when something is typed but unknown.
+    fn partial(&self) -> Option<String> {
+        if self.empty() {
+            return None;
+        }
+        Some(self.text().map(|t| t.trim().to_string()).unwrap_or_default())
+    }
 }
 
 #[tokio::main]
@@ -85,6 +144,33 @@ async fn main() -> Result<()> {
     }
 }
 
+/// Sends Jane what the screen shows now, with the digest, and records it.
+fn observe(
+    tx: &mpsc::UnboundedSender<jane::Observation>,
+    record: &Recorder,
+    screen: &vt100::Screen,
+    tracker: &mut digest::Tracker,
+    trigger: jane::Trigger,
+) {
+    let observation = jane::Observation {
+        screen: screen.contents().trim_end().to_string(),
+        full_screen_program: screen.alternate_screen(),
+        digest: tracker.report(Instant::now()),
+        trigger,
+    };
+    record.event(
+        "observation",
+        json!({
+            "trigger": observation.trigger.name(),
+            "detail": format!("{:?}", observation.trigger),
+            "full_screen_program": observation.full_screen_program,
+            "digest": observation.digest,
+            "screen": observation.screen,
+        }),
+    );
+    let _ = tx.send(observation);
+}
+
 /// How a run ended.
 enum End {
     Quit,
@@ -129,7 +215,13 @@ async fn run(
     let mut area = Rect::new(0, 0, size.width, size.height);
 
     let (app_tx, mut app_rx) = mpsc::unbounded_channel();
-    let mut parser = vt100::Parser::new(nonzero(area.height), nonzero(area.width), 2000);
+    let mut parser = vt100::Parser::new_with_callbacks(
+        nonzero(area.height),
+        nonzero(area.width),
+        2000,
+        digest::Marks::default(),
+    );
+    let mut tracker = digest::Tracker::new();
     let mut shell = shell::Shell::spawn(area.height, area.width, image, app_tx.clone())?;
     let started = Instant::now();
 
@@ -147,6 +239,14 @@ async fn run(
     let mut awaiting_quiet = Some(true); // Some(is_session_start)
     let mut last_activity = Instant::now();
 
+    // Jane is also woken when the player sits idle at a prompt: sooner after a failure or
+    // with a half-typed line. Once per idle stretch; any key re-arms it.
+    let stall_short = env_seconds("GIANTS_DRINK_STALL_SHORT", 25.0);
+    let stall_long = env_seconds("GIANTS_DRINK_STALL_LONG", 60.0);
+    let mut last_input = Instant::now();
+    let mut last_output = Instant::now();
+    let mut stall_fired = false;
+
     let mut events = EventStream::new();
     let mut tick = tokio::time::interval(Duration::from_millis(50));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -155,6 +255,8 @@ async fn run(
         tokio::select! {
             Some(Ok(event)) = events.next() => match event {
                 Event::Key(key) if key.kind != KeyEventKind::Release => {
+                    last_input = Instant::now();
+                    stall_fired = false;
                     if key.code == KeyCode::F(12) {
                         record.event("key", json!({ "name": "F12", "bytes": "", "note": "quit" }));
                         return Ok(End::Quit);
@@ -179,6 +281,10 @@ async fn run(
                                 "key",
                                 json!({ "name": keys::name(&key), "bytes": String::from_utf8_lossy(&bytes) }),
                             );
+                            let kind = digest::classify(&key);
+                            let line = Prompt::new(&parser, &tracker, awaiting_quiet.is_none());
+                            let (ready, empty) = (line.ready(), line.empty());
+                            tracker.on_key(kind, ready, empty, Instant::now());
                             if !bytes.is_empty() {
                                 shell.write(&bytes);
                             }
@@ -191,6 +297,9 @@ async fn run(
                 }
                 Event::Paste(text) => {
                     record.event("paste", json!({ "text": text }));
+                    last_input = Instant::now();
+                    stall_fired = false;
+                    tracker.on_paste(Instant::now());
                     if parser.screen().bracketed_paste() {
                         shell.write(format!("\x1b[200~{text}\x1b[201~").as_bytes());
                     } else {
@@ -209,7 +318,15 @@ async fn run(
                 AppEvent::ShellOutput(bytes) => {
                     record.output(&bytes);
                     parser.process(&bytes);
-                    last_activity = Instant::now();
+                    let now = Instant::now();
+                    for mark in std::mem::take(&mut parser.callbacks_mut().found) {
+                        if let digest::Mark::Finished(status) = mark {
+                            record.event("command_finished", json!({ "exit": status }));
+                        }
+                        tracker.on_mark(mark, now);
+                    }
+                    last_activity = now;
+                    last_output = now;
                 }
                 AppEvent::ShellExited => {
                     let quick = started.elapsed() < Duration::from_secs(3);
@@ -225,15 +342,27 @@ async fn run(
                 if let Some(session_start) = awaiting_quiet {
                     if last_activity.elapsed() > Duration::from_millis(700) {
                         awaiting_quiet = None;
+                        tracker.assume_prompt(Instant::now());
                         // Her first sign of life: a flicker once the player has run something.
                         if !session_start && jane_enabled {
                             avatar.appear(area);
                         }
-                        let _ = observe_tx.send(jane::Observation {
-                            screen: parser.screen().contents().trim_end().to_string(),
-                            session_start,
-                            full_screen_program: parser.screen().alternate_screen(),
-                        });
+                        let trigger = if session_start { jane::Trigger::SessionStart } else { jane::Trigger::Enter };
+                        observe(&observe_tx, record, parser.screen(), &mut tracker, trigger);
+                    }
+                }
+                if !stall_fired && awaiting_quiet.is_none() {
+                    let line = Prompt::new(&parser, &tracker, true);
+                    if line.ready() {
+                        let idle = last_input.elapsed().min(last_output.elapsed());
+                        let partial = line.partial();
+                        let after_failure = partial.is_none() && tracker.last_exit().is_some_and(|code| code != 0);
+                        let threshold = if partial.is_some() || after_failure { stall_short } else { stall_long };
+                        if idle >= threshold {
+                            stall_fired = true;
+                            let trigger = jane::Trigger::Stall { idle_secs: idle.as_secs(), partial, after_failure };
+                            observe(&observe_tx, record, parser.screen(), &mut tracker, trigger);
+                        }
                     }
                 }
                 let (cursor_row, cursor_col) = parser.screen().cursor_position();
