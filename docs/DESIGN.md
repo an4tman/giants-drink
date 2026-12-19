@@ -97,6 +97,53 @@ Tested by driving the game inside tmux, not yet in a real terminal window by han
 - PowerShell and Windows.
 - Packaging: one command to install and play.
 
+## Playtest notes (2026-12-19) and what was agreed
+
+First hands-on play by the author. Four notes, each with the agreed outcome.
+
+### 1. Movement: too fast, and never settles
+Replace the constant drift with three states:
+- **Entrance:** a visible fly-in the first time she appears.
+- **Attention:** when she speaks or reacts she moves enough to catch the eye, then heads
+  home.
+- **Idle:** she sits at a home spot and only bobs in place.
+
+Home is the upper right, about three-quarters across and a quarter down, not jammed in
+the corner. If shell output reaches her she sidesteps. Add a small "thinking" tell (a
+glance or flicker) between the player's command and her reply, since nothing shows there
+now.
+
+### 2. Adaptivity and challenges: working very well
+The current Jane system prompt in `src/jane.rs` is the known-good baseline. Any prompt
+change is tried against it, and reverted if the adaptivity gets worse.
+
+### 3. Sprite and animation: needs careful design and iteration
+- Make iteration cheap first: a gallery mode that shows every expression, form and
+  movement state with no container and no model calls.
+- Sprites become data (frames in a text file) so they can be edited without recompiling.
+- **She grows more defined as she wakes:** the avatar starts as a flicker or a single
+  glyph and gains form as the session goes on, so her shape tracks the relationship.
+- Her full form should be larger than the current 5x4 cells. The exact size is to be
+  found in the gallery.
+
+### 4. Meta layer: let the player steer what they explore
+A few challenges in, Jane should learn what the player wants to explore, subtly and
+inside the fiction. Start with revealed preference, as a prompt experiment:
+- **Forks:** Jane plants two or three paths of different flavours (text wrangling,
+  permissions, scripting, processes). The path taken is the signal.
+- **Noticing aloud:** now and then she names a pattern she sees ("you keep reaching for
+  awk"), which invites the player to confirm or push back.
+- Later: a discovered channel, where the player finds they can leave Jane a note in a
+  file. Found, not offered.
+
+This is expected to be tuned by feel. It only pays off across sessions once the player
+model persists (roadmap stage 2).
+
+### Next work segment
+1. Gallery mode and sprites as data.
+2. Movement states, the thinking tell, and the growing avatar at a larger size.
+3. Forks and noticing aloud in the prompt, tested against the baseline.
+
 ## Open decisions
 
 - Does a session end, or is the machine persistent between plays?
