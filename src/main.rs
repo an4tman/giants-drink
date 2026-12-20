@@ -205,6 +205,26 @@ enum End {
     ShellExited(Option<String>),
 }
 
+/// What the screen shows while the run's first line is being written: an old-fashioned
+/// connection, one line at a time, then a carrier that keeps the player company.
+fn connecting(elapsed: Duration) -> Vec<String> {
+    const SCRIPT: [(u64, &str); 4] = [
+        (0, "Trying 0.0.0.0..."),
+        (700, "Connected to outpost."),
+        (1100, "Escape character is '^]'."),
+        (1700, ""),
+    ];
+    let millis = elapsed.as_millis() as u64;
+    let mut lines: Vec<String> =
+        SCRIPT.iter().filter(|(at, _)| millis >= *at).map(|(_, line)| line.to_string()).collect();
+    if millis >= 1700 {
+        let spin = ['|', '/', '-', '\\'][(millis / 120 % 4) as usize];
+        let dots = ".".repeat(((millis - 1700) / 600 % 4) as usize);
+        lines.push(format!("{spin} waking{dots}"));
+    }
+    lines
+}
+
 /// Opens this run's recording folder, unless recording is off. Never stops the game.
 fn start_recording(image: &str, jane_enabled: bool) -> Recorder {
     let (cols, rows) = crossterm::terminal::size().unwrap_or((80, 24));
@@ -251,7 +271,25 @@ async fn run(
     let mut tracker = digest::Tracker::new();
     // With Jane awake, the login's second line is written fresh for each run.
     let banner = if std::env::var_os("GIANTS_DRINK_NO_JANE").is_none() {
-        jane::banner(record).await
+        // The wait is the model writing; it is dressed as a connection being made.
+        let writing = jane::banner(record);
+        tokio::pin!(writing);
+        let began = Instant::now();
+        let mut tick = tokio::time::interval(Duration::from_millis(80));
+        loop {
+            tokio::select! {
+                banner = &mut writing => break banner,
+                _ = tick.tick() => {
+                    let lines = connecting(began.elapsed());
+                    terminal.draw(|frame| {
+                        let area = frame.area();
+                        for (row, line) in lines.iter().enumerate().take(area.height as usize) {
+                            frame.buffer_mut().set_stringn(0, row as u16, line, area.width as usize, ratatui::style::Style::default());
+                        }
+                    })?;
+                }
+            }
+        }
     } else {
         None
     };

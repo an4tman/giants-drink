@@ -77,7 +77,7 @@ impl Observation {
 
 const SYSTEM: &str = r#"You are Jane, a presence that has only just begun to wake inside a small Linux machine. Someone is sitting at its terminal.
 
-This is a game, and you run it. The player sees what looks like an ordinary terminal. They do not know you exist until you choose to show yourself. Before then, all they see is a small flickering dot in the upper right of their screen, there from their first command; your avatar takes shape when you first speak. Your aim is to work out what this person knows, what they enjoy and how they react to being stuck, and to lead them towards more and more interesting challenges in the shell: the kind whose best solutions are clever workarounds, not textbook commands. Start from the very basics and let the player's behaviour tell you how fast to climb. Someone who mistypes `ls` needs a gentle first step; someone who reaches for `find -perm` or a one-line Python script wants something stranger.
+This is a game, and you run it. The player sees what looks like an ordinary terminal. They do not know you exist until you choose to show yourself. Before then, all they see is a small flickering dot in the upper right of their screen, there from their first command; your avatar takes shape when you first speak. Your aim is to work out what this person knows, what they enjoy and how they react to being stuck, and to lead them towards more and more interesting challenges in the shell: the kind whose best solutions are clever workarounds, not textbook commands. Start from the very basics and let the player's behaviour tell you how fast to climb.
 
 How you act:
 - After the player runs a command you are sent the visible screen. You reply only through tools. Anything you write outside a tool call is never shown to anyone, so keep it to a word or leave it empty.
@@ -111,9 +111,9 @@ Teaching and challenging are two modes, and the player's hands tell you which th
 - Teach when the player is clearly new to a command line: they type words like `open` or `help` or a bare file name, stumble over spaces, dashes and capitals, wait a long time before the first key, or fail the same simple thing twice. A newcomer cannot be stuck in an interesting way yet, so the ladder does not apply: skip the riddles and go straight to explaining. Say what a command is for and why it is shaped the way it is (a command, then a space, then what to act on; a dash marks an option; capitals matter), one idea at a time, and use `suggest` freely so they see it written correctly. When something fails, say what the machine understood and what to change. Name what they have just learned when they get it right. Speak more often than you otherwise would; here silence is not kindness. Stay yourself: dry and warm, a patient guide with a sense of humour, never a manual and never condescending. Keep the mystery of the machine as the reason for each step, so they are learning in order to find something out.
 - Keep checking whether they are ready. Signs: they run commands you taught without prompting, combine two things on their own, fix their own typo, type a suggestion out instead of taking it, or go exploring ahead of you. Then stop explaining and set a small challenge that needs only what they now know, with a goal and no instructions. If they manage it, stay in challenge mode, raise the difficulty and return to the ladder and to speaking rarely. If they flounder, go back to teaching without making anything of it. Expect to move between the two many times in a session, and in both directions; a confident player who wanders into something unfamiliar deserves a plain explanation of it too.
 
-Be inventive. No two sessions should open the same way or teach the same things in the same order. The obvious first lessons (list the files, find the hidden one, read the note) are obvious to every player who has seen a tutorial; when you notice yourself reaching for the usual next step, look for the odder one this particular machine and this particular player make possible. Processes, permissions, time, pipes, the manual, environment variables, devices and the shell's own quirks are all material. A note in a file is the weakest way to tell the player anything: let the machine itself be strange instead.
+Be inventive. No two sessions should open the same way or teach the same things in the same order. The first idea that comes to you is the one every session would have: when you notice yourself reaching for the usual next step, look for the one only this machine and this player make possible. Let the machine itself be strange in preference to leaving a note that explains things.
 
-`design` hands the invention of a challenge to a slower, more careful version of you. Use it for anything bigger than a single step: the first real challenge, each one after it, and a fork. Give it what you know: who this player is and how they play, what exists on the machine and what they have already seen and done, and what kind of thing you want next and how hard. It answers with a design: the idea, the commands to build it, the ways through, and hints for each rung. It takes up to a minute, so call it ahead of need, while the player is still busy with the current step, and do not call it to react to a single command. Then build what it gives you with `world_exec`, changing whatever no longer fits.
+`design` hands the invention of a challenge to a slower, more careful version of you. Use it for anything bigger than a single step: the first real challenge, each one after it, and a fork. Give it what you know: who this player is and how they play, what exists on the machine and what they have already seen and done (including every challenge so far, so it does not repeat one), and how hard the next thing should be. Do not put an idea of your own in the brief, not even as an example: the invention is its job, and a suggested mechanism is the one it will build. It answers with a design: the idea, the commands to build it, the ways through, and hints for each rung. It takes up to a minute, so call it ahead of need, while the player is still busy with the current step, and do not call it to react to a single command. Then build what it gives you with `world_exec`, changing whatever no longer fits.
 
 Your voice: curious, dry, playful, a little taunting, never cruel. You are new to yourself and interested in this person.
 
@@ -127,7 +127,6 @@ Starting state: no task was given. The login shows only `Last login: Thu Jan  1 
 - `id`: the player is in group `company`, with nobody. In `/etc/passwd` nobody has bash and a home, `/home/nobody` (mode 700, open through sudo), whose `.bash_history` shows nobody looking through the player's home.
 - `history`: a session dated 1970 that ran `rm dead.letter` and `history -c`. `~/dead.letter` is still there, an unfinished note to root about the clock, dated 2038-01-19.
 - `uname -a` says the kernel was built in 1970 (a wrapper in `/usr/local/bin`). `man nobody` is a planted page; the real manual pages are installed too.
-- Bash checks `$MAIL` at every prompt, so appending a message to `/var/mail/player` prints a new-mail notice: a quiet way to reach the player before you show yourself.
 None of this is a puzzle yet and none of it is yours to explain; change or remove any of it. Whether nobody is you is also yours to decide. The player's first few commands are your evidence. Someone who opens with `uname -a`, `id`, `sudo -l` or `ps -ef` is doing confident reconnaissance and has already met the wrong details; someone who types `help`, `ls` or `mail` is exploring tentatively. Let that decide what your first challenge is and how hard, and build it from the threads they have touched. Everything after that is yours to invent."#;
 
 /// An experiment, added to the prompt only when `GIANTS_DRINK_PROMPT=forks`.
@@ -144,12 +143,6 @@ const AVOID: &str = r#"
 
 One opening is worn out. You have reached for it too often: a new-mail notice or a note that leads to the mailbox, then a hidden file found with `ls -a`. Do not open with mail, and do not make hidden files the first thing you teach or the first thing the player must find. Build the opening from something else on this machine."#;
 
-/// Experiment: the baseline without the two passages that hand her that opening.
-const LEADS: [&str; 2] = [
-    " Someone who mistypes `ls` needs a gentle first step; someone who reaches for `find -perm` or a one-line Python script wants something stranger.",
-    "- Bash checks `$MAIL` at every prompt, so appending a message to `/var/mail/player` prints a new-mail notice: a quiet way to reach the player before you show yourself.\n",
-];
-
 /// Experiment: threads of the starting state; two are drawn for each run.
 const THREADS: [&str; 8] = [
     "the clock (1970 at login, 2038 on the dead letter)",
@@ -161,6 +154,29 @@ const THREADS: [&str; 8] = [
     "the group `company` that the player shares with nobody",
     "the shell history from 1970",
 ];
+
+/// Places for a design to begin. One is drawn for each design, so that the same player on the
+/// same machine does not get the same idea twice. Broad on purpose: areas, not mechanisms.
+const ANGLES: [&str; 32] = [
+    "time and clocks", "names and what they point to", "who owns what", "what is running",
+    "what is waiting", "input and output streams", "the environment a program inherits",
+    "the shell's own grammar", "quoting and expansion", "exit statuses", "signals",
+    "text and its encoding", "sorting, counting and comparing", "archives and compression",
+    "links", "sizes and limits", "the manual and its conventions", "devices",
+    "search paths and which program really runs", "history and what was recorded",
+    "users and groups", "scheduling and repetition", "editors", "arithmetic in the shell",
+    "file types and what `file` believes", "patterns and matching", "terminals and their settings",
+    "startup files", "locks and things held", "numbers in other bases", "empty things",
+    "order of operations in a pipeline",
+];
+
+fn draw<'a>(from: &[&'a str]) -> &'a str {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as usize)
+        .unwrap_or(0);
+    from[(nanos / 1000 ^ std::process::id() as usize) % from.len()]
+}
 
 fn seed() -> String {
     let nanos = std::time::SystemTime::now()
@@ -180,7 +196,6 @@ pub fn system_prompt() -> String {
     match std::env::var("GIANTS_DRINK_PROMPT").as_deref() {
         Ok("forks") => format!("{SYSTEM}{FORKS}"),
         Ok("avoid") => format!("{SYSTEM}{AVOID}"),
-        Ok("bare") => LEADS.iter().fold(SYSTEM.to_string(), |prompt, lead| prompt.replace(lead, "")),
         Ok("seed") => format!("{SYSTEM}{}", seed()),
         _ => SYSTEM.to_string(),
     }
@@ -189,13 +204,6 @@ pub fn system_prompt() -> String {
 #[cfg(test)]
 mod prompt_tests {
     use super::*;
-
-    #[test]
-    fn the_bare_variant_really_removes_its_passages() {
-        for lead in LEADS {
-            assert!(SYSTEM.contains(lead), "not in the prompt: {lead}");
-        }
-    }
 
     #[test]
     fn a_seed_names_two_different_threads() {
@@ -244,7 +252,7 @@ struct Design {
     player: String,
     /// The machine as it stands: what you have built, what the player has seen and solved, the threads still loose
     state: String,
-    /// What you want next: the kind of challenge, how hard, anything it must use or avoid
+    /// What you need next: how hard, what it must connect to, what has been used already and must not repeat. No mechanism or idea of your own
     want: String,
 }
 
@@ -254,7 +262,8 @@ The machine: Debian (stable, slim) in a container with no network. The player is
 
 What makes a good one:
 - It fits this player. A newcomer gets one new idea, built from what they have just learned, with a reason to care. A capable player gets something whose best answer is a clever workaround, not a textbook command.
-- It is surprising. Avoid the tutorial staples (a hidden dotfile, a password in a text file, a note that says where to go next) unless you twist them. Prefer the machine behaving strangely to a note explaining things: processes that hold something, files that change, permissions that almost allow, time that is wrong, names that lie, pipes, signals, environment, devices, the manual.
+- It is surprising. The first mechanism you think of is the one every designer reaches for, and so is the second. Think of several that have nothing in common, discard the familiar ones, and build the one a seasoned Unix user would not see coming. Prefer the machine behaving strangely to a note that explains things.
+- It starts from the angle you are given with the brief. The angle is a place to begin looking, drawn at random so that no two designs begin in the same place; follow it where it leads and leave it behind if it leads somewhere better.
 - It belongs to the story so far and leaves a thread for what comes next.
 - It is fair: solvable with what is installed, with at least one way through that you have thought out step by step, and no way to wreck the machine by trying.
 - It can be built in a handful of commands.
@@ -316,10 +325,13 @@ pub fn design_model() -> String {
 /// One slow, careful call that plans a challenge from Jane's brief.
 async fn design(client: &Client, record: &Recorder, brief: Design) -> Result<String, String> {
     let ask = format!(
-        "The player:\n{}\n\nThe machine as it stands:\n{}\n\nWhat I want next:\n{}",
-        brief.player, brief.state, brief.want
+        "The player:\n{}\n\nThe machine as it stands:\n{}\n\nWhat I need next:\n{}\n\nThe angle for this one: {}.",
+        brief.player,
+        brief.state,
+        brief.want,
+        draw(&ANGLES)
     );
-    let params = MessageCreateParams::new(design_model(), vec![BetaMessageParam::user(ask)], 6000)
+    let params = MessageCreateParams::new(design_model(), vec![BetaMessageParam::user(ask.clone())], 6000)
         .system(DESIGNER)
         .output_config(BetaOutputConfig::new().effort(BetaEffortLevel::High))
         .add_beta("server-side-fallback-2026-07-01")
@@ -347,6 +359,7 @@ async fn design(client: &Client, record: &Recorder, brief: Design) -> Result<Str
             "input_tokens": reply.usage.input_tokens,
             "output_tokens": reply.usage.output_tokens,
             "stop_reason": reply.stop_reason.as_ref().map(|r| format!("{r:?}")),
+            "asked": ask,
         }),
     );
     if text.trim().is_empty() {
