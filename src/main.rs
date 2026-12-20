@@ -264,7 +264,7 @@ async fn run(
         let (reply, _) = tokio::sync::oneshot::channel();
         let _ = app_tx.send(AppEvent::Suggest {
             command: "ls -a".into(),
-            comment: "the dots are where things hide.".into(),
+            comment: "`ls -a` lists the hidden files too. Tab to take it.".into(),
             mood: sprite::Mood::Smug,
             reply,
         });
@@ -310,19 +310,8 @@ async fn run(
                             record.event("suggestion", json!({ "action": "accepted", "command": offer.command }));
                             shell.write(offer.command.as_bytes());
                             tracker.on_suggestion_typed(Instant::now());
-                            if !offer.comment.trim().is_empty() {
-                                record.event(
-                                    "say",
-                                    json!({
-                                        "text": offer.comment,
-                                        "mood": format!("{:?}", offer.mood).to_lowercase(),
-                                        "via": "suggestion",
-                                    }),
-                                );
-                                avatar.say(&offer.comment, offer.mood, area);
-                            }
                             suggestion_news = Some(format!(
-                                "`{}` was accepted: Tab typed it onto their line and your comment showed. It has not run until they press Enter.",
+                                "`{}` was accepted: Tab typed it onto their line. It has not run until they press Enter.",
                                 offer.command
                             ));
                             continue;
@@ -428,19 +417,19 @@ async fn run(
                     let line = Prompt::new(&parser, &tracker, awaiting_quiet.is_none());
                     let visible = line.ready() && line.empty();
                     let mut result = if visible {
-                        format!("shown: `{command}` is on the player's empty command line as ghost text. Tab types it in (without running it) and shows your comment; any other key dismisses it.")
+                        format!("shown: `{command}` is on the player's empty command line as ghost text. Your comment is in the bubble beside it. Tab types it in (without running it); any other key dismisses it.")
                     } else {
-                        "held: the player is partway through a line or a program is running. It will show once their command line is empty, or be dropped if they press Enter on their own line first.".to_string()
+                        "held: the player is partway through a line or a program is running. It will show, with your comment, once their command line is empty, or be dropped if they press Enter on their own line first.".to_string()
                     };
                     if let Some(old) = suggestion.take() {
                         record.event("suggestion", json!({ "action": "replaced", "command": old.command }));
                         result.push_str(&format!(" It replaces your earlier suggestion `{}`, which was not taken.", old.command));
                     }
-                    record.event(
-                        "suggestion",
-                        json!({ "action": if visible { "shown" } else { "held" }, "command": command, "comment": comment }),
-                    );
-                    suggestion = Some(ghost::Ghost { command, comment, mood, visible, shown: visible });
+                    if !visible {
+                        record.event("suggestion", json!({ "action": "held", "command": command, "comment": comment }));
+                    }
+                    // The frame below marks it shown and puts the comment in her bubble.
+                    suggestion = Some(ghost::Ghost { command, comment, mood, visible, shown: false });
                     let _ = reply.send(result);
                 }
                 AppEvent::JaneThinking(thinking) => {
@@ -482,7 +471,22 @@ async fn run(
                     offer.visible = line.ready() && line.empty();
                     if offer.visible && !offer.shown {
                         offer.shown = true;
-                        record.event("suggestion", json!({ "action": "shown", "command": offer.command }));
+                        record.event(
+                            "suggestion",
+                            json!({ "action": "shown", "command": offer.command, "comment": offer.comment }),
+                        );
+                        // The callout: she explains the command as it appears, not after Tab.
+                        if !offer.comment.trim().is_empty() {
+                            record.event(
+                                "say",
+                                json!({
+                                    "text": offer.comment,
+                                    "mood": format!("{:?}", offer.mood).to_lowercase(),
+                                    "via": "suggestion",
+                                }),
+                            );
+                            avatar.say(&offer.comment, offer.mood, area);
+                        }
                     }
                 }
                 let (cursor_row, cursor_col) = parser.screen().cursor_position();

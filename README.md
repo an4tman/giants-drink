@@ -67,7 +67,7 @@ Jane sees the visible screen after each Enter, once output has been quiet for 70
 With it comes a digest of how each command was typed (time to the first key, time typing,
 erasures, Tabs, history recalls, abandoned lines, exit status, time since the previous command).
 She is also woken when the player sits idle at a prompt. Her `suggest` tool puts one command as ghost
-text on the player's empty command line; Tab types it in (without running it), any other key
+text on the player's empty command line while her bubble explains it; Tab types it in (without running it), any other key
 dismisses it, and Tab is ordinary completion whenever no suggestion shows. Exit statuses and command text come
 from OSC 133 marks that the world's `.bashrc` adds to the prompt (`PS1`, `PS0`,
 `PROMPT_COMMAND`); with an image that lacks them the game still runs, with a thinner digest.
