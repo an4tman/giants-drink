@@ -249,7 +249,13 @@ async fn run(
         digest::Marks::default(),
     );
     let mut tracker = digest::Tracker::new();
-    let mut shell = shell::Shell::spawn(area.height, area.width, image, app_tx.clone())?;
+    // With Jane awake, the login's second line is written fresh for each run.
+    let banner = if std::env::var_os("GIANTS_DRINK_NO_JANE").is_none() {
+        jane::banner(record).await
+    } else {
+        None
+    };
+    let mut shell = shell::Shell::spawn(area.height, area.width, image, banner.as_deref(), app_tx.clone())?;
     let started = Instant::now();
 
     let (observe_tx, observe_rx) = mpsc::unbounded_channel();

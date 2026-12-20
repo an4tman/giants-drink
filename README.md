@@ -21,6 +21,8 @@ cargo run
   suggestion (`ls -a`) on the first empty prompt.
 - `GIANTS_DRINK_IMAGE` picks the container image (default `giants-drink-world`).
 - `GIANTS_DRINK_MODEL` picks the model (default `claude-opus-5-5`).
+- `GIANTS_DRINK_DESIGN_MODEL` picks the model for the `design` tool, the slower high-effort call that plans each challenge (default: the same model).
+- The second line of the login is written by the model for each run; without credentials the machine picks one from a fixed list.
 - `cargo run -- gallery` shows Jane's sprites and movement with no container and no API use.
 - Sprites are read from `GIANTS_DRINK_SPRITES`, else `assets/jane.sprites` in the current
   directory, else the copy built into the program. They are half-block pixel art (two

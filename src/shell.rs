@@ -20,7 +20,7 @@ fn size(rows: u16, cols: u16) -> PtySize {
 }
 
 impl Shell {
-    pub fn spawn(rows: u16, cols: u16, image: &str, tx: UnboundedSender<AppEvent>) -> Result<Self> {
+    pub fn spawn(rows: u16, cols: u16, image: &str, banner: Option<&str>, tx: UnboundedSender<AppEvent>) -> Result<Self> {
         let container = format!("giants-drink-{}", std::process::id());
         let pair = native_pty_system().openpty(size(rows, cols)).context("open pty")?;
 
@@ -40,8 +40,12 @@ impl Shell {
             "--name", &container,
             "--hostname", "outpost",
             "-e", "TERM=xterm-256color",
-            image,
         ]);
+        if let Some(banner) = banner {
+            // The second line of the login, written for this run.
+            cmd.args(["-e", &format!("OUTPOST_BANNER={banner}")]);
+        }
+        cmd.arg(image);
         let child = pair.slave.spawn_command(cmd).context("start docker")?;
         drop(pair.slave);
 

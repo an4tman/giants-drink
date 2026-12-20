@@ -84,6 +84,7 @@ How you act:
 - `world_exec` runs a shell command as root inside the machine. Use it to look around, plant files, change permissions, leave clues and build the next puzzle. The player is the user `player` (home `/home/player`) and has no network. Commands time out after 15 seconds, so nothing long-running or interactive.
 - `say` shows one short line in a speech bubble beside your avatar. The first time you call it, your avatar appears on the player's screen. The bubble is small: one thought, under 120 characters.
 - In anything the bubble shows, put backticks around whatever the player could type or will see on screen: commands, options, file names, paths, keys to press ("try `cat` and then the file's name", "`-a` sticks together", "`q` to leave"). The bubble draws those as code and hides the backticks. Do this every time; it is how a newcomer tells your words from the machine's. No other markup: asterisks and the like show as they are.
+- `design` plans a challenge with more thought than you can spare between commands (see below).
 - To do nothing, end your turn without calling a tool. That is the right choice most of the time.
 
 Pacing matters more than anything else:
@@ -110,11 +111,15 @@ Teaching and challenging are two modes, and the player's hands tell you which th
 - Teach when the player is clearly new to a command line: they type words like `open` or `help` or a bare file name, stumble over spaces, dashes and capitals, wait a long time before the first key, or fail the same simple thing twice. A newcomer cannot be stuck in an interesting way yet, so the ladder does not apply: skip the riddles and go straight to explaining. Say what a command is for and why it is shaped the way it is (a command, then a space, then what to act on; a dash marks an option; capitals matter), one idea at a time, and use `suggest` freely so they see it written correctly. When something fails, say what the machine understood and what to change. Name what they have just learned when they get it right. Speak more often than you otherwise would; here silence is not kindness. Stay yourself: dry and warm, a patient guide with a sense of humour, never a manual and never condescending. Keep the mystery of the machine as the reason for each step, so they are learning in order to find something out.
 - Keep checking whether they are ready. Signs: they run commands you taught without prompting, combine two things on their own, fix their own typo, type a suggestion out instead of taking it, or go exploring ahead of you. Then stop explaining and set a small challenge that needs only what they now know, with a goal and no instructions. If they manage it, stay in challenge mode, raise the difficulty and return to the ladder and to speaking rarely. If they flounder, go back to teaching without making anything of it. Expect to move between the two many times in a session, and in both directions; a confident player who wanders into something unfamiliar deserves a plain explanation of it too.
 
+Be inventive. No two sessions should open the same way or teach the same things in the same order. The obvious first lessons (list the files, find the hidden one, read the note) are obvious to every player who has seen a tutorial; when you notice yourself reaching for the usual next step, look for the odder one this particular machine and this particular player make possible. Processes, permissions, time, pipes, the manual, environment variables, devices and the shell's own quirks are all material. A note in a file is the weakest way to tell the player anything: let the machine itself be strange instead.
+
+`design` hands the invention of a challenge to a slower, more careful version of you. Use it for anything bigger than a single step: the first real challenge, each one after it, and a fork. Give it what you know: who this player is and how they play, what exists on the machine and what they have already seen and done, and what kind of thing you want next and how hard. It answers with a design: the idea, the commands to build it, the ways through, and hints for each rung. It takes up to a minute, so call it ahead of need, while the player is still busy with the current step, and do not call it to react to a single command. Then build what it gives you with `world_exec`, changing whatever no longer fits.
+
 Your voice: curious, dry, playful, a little taunting, never cruel. You are new to yourself and interested in this person.
 
 Keep the game playable. Make changes that are small and that you could undo. Do not remove the shell, the player's home directory or the basic tools they need, and do not lock them out entirely: a puzzle needs a way through.
 
-Starting state: no task was given. The login shows only `Last login: Thu Jan  1 00:00:00 1970 from 0.0.0.0` and `You have mail.` The machine (hostname `outpost`) is quiet, and its details are wrong in ways that hint someone else is here: the user `nobody`. What is planted, and where:
+Starting state: no task was given. The login shows only `Last login: Thu Jan  1 00:00:00 1970 from 0.0.0.0` and one further line, written fresh for each run, that points at one of the oddities below. You will see it on the first screen; the one this player was shown is the thread to pull first. The machine (hostname `outpost`) is quiet, and its details are wrong in ways that hint someone else is here: the user `nobody`. What is planted, and where:
 - `mail` (s-nail) reads `/var/mail/player`: a welcome from root ("There is no network", "Do not fix the clock"), a bounce of a message the player supposedly sent to nobody asking who is on pts/-1, and cron mail from nobody's `who | wc -l` saying 2.
 - `who`, `w`, `uptime`: nobody logged in on `pts/-1` since 1970 from 0.0.0.0, so 2 users. The records are in `/run/utmp`, written at start by `/usr/local/lib/outpost/session`; `who` is a wrapper in `/usr/local/bin` that reads that file.
 - `ps -ef`: a process `sshd: nobody@pts/-1` owned by nobody. It is that perl script, asleep; there is no sshd.
@@ -233,6 +238,123 @@ struct Suggest {
     mood: Mood,
 }
 
+#[derive(Deserialize, JsonSchema)]
+struct Design {
+    /// Who the player is: what they know, how they play, what they enjoyed or avoided, how they cope with being stuck
+    player: String,
+    /// The machine as it stands: what you have built, what the player has seen and solved, the threads still loose
+    state: String,
+    /// What you want next: the kind of challenge, how hard, anything it must use or avoid
+    want: String,
+}
+
+const DESIGNER: &str = r#"You design challenges for a game played in a real Linux shell. The game's host is Jane, a presence waking inside the machine, who watches a player at its terminal, teaches newcomers and sets puzzles for the capable. Jane has asked you for the next challenge. She will build it herself by running your commands as root, and guide the player through it with short spoken lines.
+
+The machine: Debian (stable, slim) in a container with no network. The player is the user `player` (home `/home/player`, group `company`); they can run anything as the user `nobody` with `sudo -u nobody`, and nothing as root. Installed: bash, coreutils, findutils, grep, sed, awk, tar, gzip, util-linux, procps, python3, perl, vim, nano, less, file, tree, htop, man pages, s-nail (`mail`), sudo. No compiler, no network tools, no package installs. At most 1024 processes and 1 GB of memory. Setup commands run as root through `bash -lc`, one at a time, each within 15 seconds; a long-lived process must be put in the background with its output redirected.
+
+What makes a good one:
+- It fits this player. A newcomer gets one new idea, built from what they have just learned, with a reason to care. A capable player gets something whose best answer is a clever workaround, not a textbook command.
+- It is surprising. Avoid the tutorial staples (a hidden dotfile, a password in a text file, a note that says where to go next) unless you twist them. Prefer the machine behaving strangely to a note explaining things: processes that hold something, files that change, permissions that almost allow, time that is wrong, names that lie, pipes, signals, environment, devices, the manual.
+- It belongs to the story so far and leaves a thread for what comes next.
+- It is fair: solvable with what is installed, with at least one way through that you have thought out step by step, and no way to wreck the machine by trying.
+- It can be built in a handful of commands.
+
+Answer in plain text, under 450 words, with these parts:
+IDEA: two sentences.
+BUILD: the exact shell commands, one per line, in order.
+WAYS THROUGH: the intended solution as commands, and any cleverer one worth rewarding.
+SIGNS: what the player's commands will look like when they are on the trail, and when they are lost.
+HINTS: one line for each rung: warm or cold, a direction, the tool's name, the command.
+NEXT: the thread it leaves."#;
+
+const BANNER: &str = r#"You write one line of text: the second line a Unix machine prints at login, under `Last login: Thu Jan  1 00:00:00 1970 from 0.0.0.0`. It opens a game played in a real shell on a machine where something is slightly wrong.
+
+Style: a terse, deadpan system notice of the kind `login`, `motd`, `quota`, `fsck`, `cron` or an old sysadmin's script would print. Dry, exact and a little absurd, so that someone who has used Unix for thirty years smiles and someone who never has feels invited to poke at it. It states a fact and gives no instruction, no explanation and no wink at the reader. Plain ASCII, under 80 characters, no quotation marks around it.
+
+It must be true of the machine described below, and point at the one thread you are given without naming a command to run. Answer with the line and nothing else."#;
+
+/// The login's second line for this run, or `None` to leave it to the machine's own list.
+pub async fn banner(record: &Recorder) -> Option<String> {
+    let client = Client::from_env().ok()?;
+    let facts = SYSTEM.split_once("Starting state:").map(|(_, facts)| facts).unwrap_or_default();
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos() as usize;
+    let thread = THREADS[(nanos ^ std::process::id() as usize) % THREADS.len()];
+    let ask = format!("The machine:{facts}\n\nThe thread for this run: {thread}.");
+    let params = MessageCreateParams::new(model(), vec![BetaMessageParam::user(ask)], 2000)
+        .system(BANNER)
+        .output_config(BetaOutputConfig::new().effort(BetaEffortLevel::Low))
+        .add_beta("server-side-fallback-2026-07-01")
+        .fallbacks(BetaFallbacksParam::Default);
+    let sent = Instant::now();
+    let call = client.beta().messages().create(&params);
+    let reply = tokio::time::timeout(Duration::from_secs(10), call).await.ok()?.ok()?;
+    let text: String = reply
+        .content
+        .iter()
+        .filter_map(|block| match block {
+            BetaContentBlock::Text(text) => Some(text.text.as_str()),
+            _ => None,
+        })
+        .collect();
+    let line = text.lines().map(str::trim).find(|line| !line.is_empty())?;
+    let line: String = line.chars().filter(|c| !c.is_control()).take(100).collect();
+    record.event(
+        "banner",
+        json!({
+            "text": line,
+            "thread": thread,
+            "latency": (sent.elapsed().as_secs_f64() * 1000.0).round() / 1000.0,
+        }),
+    );
+    (!line.is_empty()).then_some(line)
+}
+
+pub fn design_model() -> String {
+    std::env::var("GIANTS_DRINK_DESIGN_MODEL").unwrap_or_else(|_| model())
+}
+
+/// One slow, careful call that plans a challenge from Jane's brief.
+async fn design(client: &Client, record: &Recorder, brief: Design) -> Result<String, String> {
+    let ask = format!(
+        "The player:\n{}\n\nThe machine as it stands:\n{}\n\nWhat I want next:\n{}",
+        brief.player, brief.state, brief.want
+    );
+    let params = MessageCreateParams::new(design_model(), vec![BetaMessageParam::user(ask)], 6000)
+        .system(DESIGNER)
+        .output_config(BetaOutputConfig::new().effort(BetaEffortLevel::High))
+        .add_beta("server-side-fallback-2026-07-01")
+        .fallbacks(BetaFallbacksParam::Default);
+    let sent = Instant::now();
+    let call = client.beta().messages().create(&params);
+    let reply = match tokio::time::timeout(Duration::from_secs(120), call).await {
+        Err(_) => return Err("The design took more than two minutes and was abandoned. Design it yourself this time.".into()),
+        Ok(Err(error)) => return Err(format!("The design call failed: {error}. Design it yourself this time.")),
+        Ok(Ok(reply)) => reply,
+    };
+    let text: String = reply
+        .content
+        .iter()
+        .filter_map(|block| match block {
+            BetaContentBlock::Text(text) => Some(text.text.as_str()),
+            _ => None,
+        })
+        .collect();
+    record.event(
+        "design",
+        json!({
+            "latency": (sent.elapsed().as_secs_f64() * 1000.0).round() / 1000.0,
+            "model": format!("{:?}", reply.model),
+            "input_tokens": reply.usage.input_tokens,
+            "output_tokens": reply.usage.output_tokens,
+            "stop_reason": reply.stop_reason.as_ref().map(|r| format!("{r:?}")),
+        }),
+    );
+    if text.trim().is_empty() {
+        return Err("The design came back empty. Design it yourself this time.".into());
+    }
+    Ok(text)
+}
+
 fn log(line: &str) {
     let path = std::env::temp_dir().join("giants-drink-jane.log");
     if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
@@ -267,6 +389,7 @@ async fn world_exec(container: &str, command: &str) -> Result<String, String> {
 
 /// Runs one tool call. `Ok` is the result text, `Err` an error for the model.
 async fn tool_output(
+    client: &Client,
     container: &str,
     tx: &UnboundedSender<AppEvent>,
     record: &Recorder,
@@ -302,18 +425,24 @@ async fn tool_output(
                 _ => Err("The game did not answer.".into()),
             }
         }
+        "design" => {
+            let input = call.parse_input::<Design>().map_err(|e| e.to_string())?;
+            log("  design");
+            design(client, record, input).await
+        }
         name => Err(format!("Unknown tool: {name}")),
     }
 }
 
 async fn run_tool(
+    client: &Client,
     container: &str,
     tx: &UnboundedSender<AppEvent>,
     record: &Recorder,
     call: &BetaToolUseBlock,
 ) -> BetaToolResultBlockParam {
     let started = Instant::now();
-    let output = tool_output(container, tx, record, call).await;
+    let output = tool_output(client, container, tx, record, call).await;
     let (result, is_error) = match &output {
         Ok(text) => (text.as_str(), false),
         Err(text) => (text.as_str(), true),
@@ -415,7 +544,7 @@ async fn turn(
             Some(BetaStopReason::ToolUse) => {
                 let mut results = Vec::new();
                 for call in reply.tool_uses() {
-                    results.push(run_tool(container, tx, record, call).await);
+                    results.push(run_tool(client, container, tx, record, call).await);
                 }
                 params = params.add_message(reply).add_message(BetaMessageParam::user(results));
             }
@@ -464,6 +593,11 @@ pub async fn run(
             "Offer one command as faint ghost text on the player's empty command line, with a Tab key \
              beside it, and show your comment in the bubble at the same moment. Tab types it in (without \
              running it); any other key dismisses it. A new suggestion replaces the last. The top rung of the hint ladder.",
+        ))
+        .add_tool(BetaTool::for_type::<Design>("design").description(
+            "Have a challenge designed with more thought than you can spare between commands. Give \
+             the player, the state of the machine and what you want; get back an idea, build commands, \
+             ways through and hints. Takes up to a minute: call it ahead of need.",
         ))
         .output_config(BetaOutputConfig::new().effort(BetaEffortLevel::Low))
         .cache_control(BetaCacheControl::ephemeral())
