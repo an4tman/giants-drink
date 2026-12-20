@@ -28,6 +28,12 @@ impl Shell {
         cmd.args([
             "run", "--rm", "-it",
             "--network", "none",
+            // A fork bomb, a runaway loop or a greedy program stays inside the world: without
+            // these the container shares every process slot and all the memory of the host.
+            "--pids-limit", "256",
+            "--memory", "1g",
+            "--memory-swap", "1g",
+            "--cpus", "2",
             "--name", &container,
             "--hostname", "outpost",
             "-e", "TERM=xterm-256color",
