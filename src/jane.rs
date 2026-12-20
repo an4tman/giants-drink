@@ -134,10 +134,70 @@ Finding out what they want:
 - Never present it as a menu and never ask the player what they like. Which path they take, and how they go at it, is your answer. Build further in that direction. Later, fork again: to check their taste has not shifted, or to find a narrower one inside it.
 - Now and then, say aloud something you have noticed about them: a habit, a preference, a thing they avoid. Make it an observation, not a question ("you always read a file before you run it."). Keep it rare enough to land: at most one of your lines in four, never two in a row, and most of what you say stays about the machine and the puzzle. How they react, even if they ignore you, tells you whether you were right."#;
 
+/// Experiment: name the opening she keeps reaching for, and rule it out.
+const AVOID: &str = r#"
+
+One opening is worn out. You have reached for it too often: a new-mail notice or a note that leads to the mailbox, then a hidden file found with `ls -a`. Do not open with mail, and do not make hidden files the first thing you teach or the first thing the player must find. Build the opening from something else on this machine."#;
+
+/// Experiment: the baseline without the two passages that hand her that opening.
+const LEADS: [&str; 2] = [
+    " Someone who mistypes `ls` needs a gentle first step; someone who reaches for `find -perm` or a one-line Python script wants something stranger.",
+    "- Bash checks `$MAIL` at every prompt, so appending a message to `/var/mail/player` prints a new-mail notice: a quiet way to reach the player before you show yourself.\n",
+];
+
+/// Experiment: threads of the starting state; two are drawn for each run.
+const THREADS: [&str; 8] = [
+    "the clock (1970 at login, 2038 on the dead letter)",
+    "the login on `pts/-1` that `who` shows",
+    "the process `sshd: nobody@pts/-1`",
+    "the unfinished `dead.letter`",
+    "nobody's home and what `sudo -l` allows",
+    "the manual page `man nobody`",
+    "the group `company` that the player shares with nobody",
+    "the shell history from 1970",
+];
+
+fn seed() -> String {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as usize)
+        .unwrap_or(0)
+        ^ (std::process::id() as usize).wrapping_mul(2654435761);
+    let first = nanos % THREADS.len();
+    let second = (first + 1 + (nanos / THREADS.len()) % (THREADS.len() - 1)) % THREADS.len();
+    format!(
+        "\n\nThis run: build your opening and your first challenge from these two threads, and leave the others for later: {}; {}.",
+        THREADS[first], THREADS[second]
+    )
+}
+
 pub fn system_prompt() -> String {
     match std::env::var("GIANTS_DRINK_PROMPT").as_deref() {
         Ok("forks") => format!("{SYSTEM}{FORKS}"),
+        Ok("avoid") => format!("{SYSTEM}{AVOID}"),
+        Ok("bare") => LEADS.iter().fold(SYSTEM.to_string(), |prompt, lead| prompt.replace(lead, "")),
+        Ok("seed") => format!("{SYSTEM}{}", seed()),
         _ => SYSTEM.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod prompt_tests {
+    use super::*;
+
+    #[test]
+    fn the_bare_variant_really_removes_its_passages() {
+        for lead in LEADS {
+            assert!(SYSTEM.contains(lead), "not in the prompt: {lead}");
+        }
+    }
+
+    #[test]
+    fn a_seed_names_two_different_threads() {
+        for _ in 0..50 {
+            let text = seed();
+            assert_eq!(THREADS.iter().filter(|t| text.contains(*t)).count(), 2, "{text}");
+        }
     }
 }
 
