@@ -489,6 +489,7 @@ async fn run(
                         }
                     }
                 }
+                avatar.pin_bubble(suggestion.as_ref().is_some_and(|offer| offer.visible));
                 let (cursor_row, cursor_col) = parser.screen().cursor_position();
                 let ghost_at = suggestion
                     .as_ref()

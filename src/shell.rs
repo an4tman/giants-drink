@@ -29,8 +29,11 @@ impl Shell {
             "run", "--rm", "-it",
             "--network", "none",
             // A fork bomb, a runaway loop or a greedy program stays inside the world: without
-            // these the container shares every process slot and all the memory of the host.
-            "--pids-limit", "256",
+            // these the container shares all the memory and every processor of the host.
+            // Memory alone does not keep the world usable: a fork bomb fills it with about 4,600
+            // processes, and then nothing new can start, not even Jane's commands or the quit.
+            // Each process costs about 220 KB, so 1024 of them stay well inside the memory.
+            "--pids-limit", "1024",
             "--memory", "1g",
             "--memory-swap", "1g",
             "--cpus", "2",

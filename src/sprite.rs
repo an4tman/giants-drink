@@ -101,6 +101,8 @@ pub struct Avatar {
     mood: Mood,
     bubble: Option<Bubble>,
     thinking: bool,
+    /// The bubble stays up past its reading time (while a suggestion it explains is showing).
+    pinned: bool,
     spoken: u32,
     form: usize,
     pinned_form: Option<usize>,
@@ -358,6 +360,7 @@ impl Avatar {
             mood: Mood::Neutral,
             bubble: None,
             thinking: false,
+            pinned: false,
             spoken: 0,
             form,
             pinned_form: None,
@@ -425,6 +428,11 @@ impl Avatar {
             self.state = State::Idle;
             self.flash = FLASH_TICKS;
         }
+    }
+
+    /// Keep the bubble up for as long as this is on; its reading time runs once it is off.
+    pub fn pin_bubble(&mut self, pinned: bool) {
+        self.pinned = pinned;
     }
 
     pub fn set_thinking(&mut self, thinking: bool) {
@@ -597,6 +605,8 @@ impl Avatar {
         }
         if bubble.shown < bubble.total {
             bubble.shown = (bubble.shown + 2).min(bubble.total);
+        } else if self.pinned {
+            // Waiting with its suggestion.
         } else if bubble.hold > 0 {
             bubble.hold -= 1;
         } else {
