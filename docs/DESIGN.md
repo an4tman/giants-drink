@@ -215,9 +215,11 @@ tells her to read the first commands as evidence of confident or tentative play.
 - She comes into focus a step each time she speaks, in six forms: spark (the jewel alone),
   motes (the jewel, a few specks of static and two glints) at her first line, haze (static
   in her shape) at her second, trace (every other line of her, face already sharp) at her
-  third, scan (all of her, lines still rolling) at her fourth, full (14x18 pixels, 14x9
+  third, scan (all of her, lines still rolling) at her fourth, full (14x20 pixels, 14x10
   cells) at her sixth. The four in between were made from `full` by thinning, dimming and
   interlacing it, so they must be redone if its outline changes.
+- The projection gives out below her shoulders: the last line of her shimmers and two
+  thinner, dimmer rows of dither under it drift and fade, so she has no hard bottom edge.
 - Two ways of thinking. While a turn is being worked out she glances aside and three dots
   light beside her. While the slower model works out a design in the background she glows
   and dims and three motes circle her head (`d` in the gallery). That lasts about a minute
