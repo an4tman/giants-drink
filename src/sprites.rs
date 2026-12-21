@@ -53,6 +53,9 @@ impl Grid {
     }
 }
 
+/// In a face patch, this clears the pixel to see-through instead of keeping what is under it.
+const CLEAR: char = '_';
+
 /// '.' and ' ' are see-through; anything else is a palette key.
 fn key(c: char) -> Option<char> {
     (c != '.' && c != ' ').then_some(c)
@@ -136,7 +139,7 @@ impl SpriteSet {
                     for x in 0..patch.width {
                         let (px, py) = (fx + x, fy + y);
                         if let Some(k) = patch.get(x, y).filter(|_| px < form.width && py < form.height) {
-                            keys[py as usize * form.width as usize + px as usize] = Some(k);
+                            keys[py as usize * form.width as usize + px as usize] = (k != CLEAR).then_some(k);
                         }
                     }
                 }
@@ -204,7 +207,7 @@ struct RawGrid {
 impl RawGrid {
     fn check(&self, palette: &HashMap<char, Rgb>) -> Result<Grid> {
         for (row, line) in self.rows.iter().zip(&self.lines) {
-            if let Some(bad) = row.chars().filter_map(key).find(|k| !palette.contains_key(k)) {
+            if let Some(bad) = row.chars().filter_map(key).find(|k| *k != CLEAR && !palette.contains_key(k)) {
                 bail!("line {line}: '{bad}' is not in [palette]");
             }
         }
@@ -268,8 +271,8 @@ pub fn parse(text: &str) -> Result<SpriteSet> {
         match section {
             Section::None => bail!("{}: text before the first [section]", at()),
             Section::Palette => {
-                let k = single_char(tokens[0]).filter(|k| key(*k).is_some() && !"#[".contains(*k));
-                let k = k.ok_or_else(|| anyhow!("{}: a palette key is one character, not '.', '#' or '['", at()))?;
+                let k = single_char(tokens[0]).filter(|k| key(*k).is_some() && !"#[_".contains(*k));
+                let k = k.ok_or_else(|| anyhow!("{}: a palette key is one character, not '.', '_', '#' or '['", at()))?;
                 let c = tokens.get(1).ok_or_else(|| anyhow!("{}: expected 'key colour'", at()))?;
                 palette.insert(k, colour(c).with_context(at)?);
             }
@@ -474,6 +477,10 @@ a.
         assert_eq!(alarmed.get(1, 0), Some((255, 255, 255)));
         assert_eq!(set.tint("alarmed", Some("blink")), (0x55, 0x55, 0x55));
         assert_eq!(set.tint("alarmed", Some("thinking")), (0x99, 0x99, 0x99));
+        // '_' in a patch clears the pixel, so an overlay can take away what a mood drew.
+        let set = parse(&SMALL.replace("[face f blink]\na.", "[face f blink]\n_.")).unwrap();
+        let cleared = set.picture(&set.forms[0], 0, "curious", Some("blink"));
+        assert_eq!(row(&cleared, 1), [r, None, g, r]);
     }
 
     #[test]

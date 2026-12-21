@@ -6,7 +6,7 @@
 # A line starting with '#' is a comment. Blank lines are ignored.
 #
 # [palette]       key colour. A key is one character; '.' and ' ' are always see-through,
-#                 and '#' and '[' can't be keys (they start comments and sections).
+#                 and '#', '[' and '_' can't be keys ('#' and '[' start comments and sections).
 # [moods]         name tint [key=colour ...]. The five moods (neutral curious amused smug
 #                 alarmed) and three overlays (blink, thinking, deep). The tint colours her bubble's
 #                 accent bar; key=colour recolours palette keys while the mood is on. An
@@ -17,7 +17,8 @@
 #                 rows of pixels. Frames are separated by a line of '---'.
 # [face SET MOOD] A patch laid over every form that wears SET: one for each mood, and
 #                 optionally blink, thinking and deep, which go over the mood's patch. In a patch
-#                 '.' keeps whatever is underneath, so a blink only redraws the eyes.
+#                 '.' keeps whatever is underneath, so a blink only redraws the eyes, and
+#                 '_' clears the pixel to see-through.
 
 [palette]
 o #1b2152
