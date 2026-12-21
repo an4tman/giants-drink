@@ -207,7 +207,7 @@ tells her to read the first commands as evidence of confident or tentative play.
   lost); a cell with nothing in it is left alone. She moves and bobs in half-row steps.
 - The file has a palette, mood tints and recolours, and face patches laid over each body,
   so a new expression is a small patch, not a redrawn body.
-- She is a face Jane has chosen to wear, as in the books: a young woman with short spiky hair,
+- She is a face Jane has chosen to wear, as in the books: a young woman with a tousled pixie cut,
   projected in light over the terminal. Before she speaks she is a jewel of light, the spark
   the player sees from their first command; it takes the colour of her mood and dissolves
   into her as she forms. Her later forms carry no mood colour: the face shows the mood, and
