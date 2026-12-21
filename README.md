@@ -103,3 +103,17 @@ dismisses it, and Tab is ordinary completion whenever no suggestion shows. Exit 
 from OSC 133 marks that the world's `.bashrc` adds to the prompt (`PS1`, `PS0`,
 `PROMPT_COMMAND`); with an image that lacks them the game still runs, with a thinner digest.
 She acts as root in the container through `docker exec`; the player never sees those commands.
+
+## Licence
+
+Copyright (C) 2026 Kris Webber.
+
+This program is free software: you can redistribute it and/or modify it under the terms of
+the GNU General Public License as published by the Free Software Foundation, either version
+3 of the License, or (at your option) any later version. It comes with no warranty. The full
+text is in [LICENSE](LICENSE). The licence covers everything in this repository: the code,
+the prompts and the sprites.
+
+The names "Jane" and "Giant's Drink" are borrowed with affection from Orson Scott Card's
+Ender books. This is an unofficial homage, not affiliated with or endorsed by the author or
+his publishers, and the licence above grants no rights in those names.

@@ -2,6 +2,9 @@
 name = "giants-drink"
 version = "0.1.0"
 edition = "2024"
+license = "GPL-3.0-or-later"
+description = "A terminal with something living in it: a game played in a real Linux shell"
+repository = "https://github.com/an4tman/giants-drink"
 
 [dependencies]
 anthropic = { version = "0.3.0", features = ["schemars"] }
