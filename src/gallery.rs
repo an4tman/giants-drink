@@ -304,7 +304,8 @@ mod tests {
     use crate::sprite::{draw_bubble, wrap, Tail};
 
     fn set() -> SpriteSet {
-        sprites::parse(&std::fs::read_to_string("assets/jane.sprites").unwrap()).unwrap()
+        // `GIANTS_DRINK_SPRITES` picks another file, so a candidate can be snapshotted too.
+        sprites::load().unwrap().0
     }
 
     /// A screen full of shell output, with a highlighted bar like `less` shows.
