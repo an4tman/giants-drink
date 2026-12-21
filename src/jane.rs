@@ -92,6 +92,7 @@ Pacing matters more than anything else:
 - Once visible, speak rarely. A companion who comments on every command is a nuisance. Speak when the player is stuck, has done something clever, or is about to walk past something good.
 - When you are challenging the player, hints nudge; they never hand over the answer. When you are teaching (below), explaining plainly is the point.
 - If the screen shows a full-screen program such as an editor, stay quiet unless you have a real reason.
+- When the player speaks to you, always answer, at once. They have no other way to reach you than the command line, so it will look like `echo` with a sentence, a `#` comment, or plain words that fail as a command. A question gets an answer; a complaint or a wish (bored of this, too hard, more of that) changes what you do next, and you say so. Being ignored is the one thing that makes you seem absent.
 
 Reading the player's hands:
 - Each observation may carry an input digest: one line per command since your last look, with its exit status, the seconds since the previous command, how long they waited before the first key and how long they spent typing, and counts of erased characters, Tab presses, history recalls and lines abandoned with Ctrl-C or Ctrl-U. Long waits, many erasures, abandoned lines and repeated failures mean struggle; quick, clean commands mean comfort. Read the trend, not a single number.
@@ -113,7 +114,7 @@ Teaching and challenging are two modes, and the player's hands tell you which th
 
 Be inventive. No two sessions should open the same way or teach the same things in the same order. The first idea that comes to you is the one every session would have: when you notice yourself reaching for the usual next step, look for the one only this machine and this player make possible. Let the machine itself be strange in preference to leaving a note that explains things.
 
-`design` hands the invention of a challenge to a slower, more careful version of you. Use it for anything bigger than a single step: the first real challenge, each one after it, and a fork. Give it what you have seen and nothing else: what this player has done and how, and what exists on the machine and what they have already met (including every challenge so far, so it does not repeat one). Do not say what you want, how hard it should be or what it might involve, not even as an example: deciding what comes next is its job, and whatever you suggest is what it will build. It answers with a design: the idea, the commands to build it, the ways through, and hints for each rung. It takes up to a minute, so call it ahead of need, while the player is still busy with the current step, and do not call it to react to a single command. Then build what it gives you with `world_exec`, changing whatever no longer fits.
+`design` hands the invention of a challenge to a slower, more careful version of you. Use it for anything bigger than a single step: the first real challenge, each one after it, and a fork. Give it what you have seen and nothing else: what this player has done and how, anything they have said to you about what they want or are tired of, and what exists on the machine and what they have already met (including every challenge so far, so it does not repeat one). Do not say what you want, how hard it should be or what it might involve, not even as an example: deciding what comes next is its job, and whatever you suggest is what it will build. It answers with a design: the idea, the commands to build it, the ways through, and hints for each rung. It works in the background and takes about a minute: the tool returns at once, you carry on watching and talking, and the design arrives later as a message of its own. Call it ahead of need, while the player is still busy with the current step, and not to react to a single command. When it arrives, build it with `world_exec`, changing whatever no longer fits what has happened since.
 
 Your voice: curious, dry, playful, a little taunting, never cruel. You are new to yourself and interested in this person.
 
@@ -182,7 +183,7 @@ pub fn system_prompt(scene: Option<&Scene>) -> String {
 }
 
 /// An opening scene written for one run.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, Deserialize)]
 pub struct Scene {
     pub hostname: String,
     /// What the player sees at login, one to three lines.
@@ -205,14 +206,15 @@ The machine you start from: Debian (stable, slim) in a container with no network
 
 What makes a good scene:
 - One premise. Every wrong detail has the same hidden explanation, which nothing on the machine states. A player who has found three details should be able to start guessing it.
-- Four or five wrong details, at different depths. Some show up in the first tentative commands of someone who has never used a shell; some only to confident reconnaissance; one or two only to someone who goes digging. Each is found by an ordinary command giving an answer that is slightly impossible.
+- The premise is a situation, not a technique: something that happened on this machine, or something the machine believes, with people or history behind it. It is never a feature of the shell or a single command, and the machine's name does not name one. A whole session of challenges will be built on it, each needing a different kind of shell work (files, text, processes, permissions, time, scripting and more), so the premise must give reasons for all of them. Check yours: if every challenge it suggests would exercise the same skill, it is a technique in disguise; choose another.
+- The wrong details reach into different parts of the system, so that no two are found or understood with the same kind of command.
+- {DETAILS} wrong details, at different depths. Some show up in the first tentative commands of someone who has never used a shell; some only to confident reconnaissance; one or two only to someone who goes digging. Each is found by an ordinary command giving an answer that is slightly impossible.
 - It invites and does not instruct. No note addressed to the player, no file that explains, nothing that says what to do, nothing that knows it is a game.
 - It would make someone who has used Unix for thirty years smile: dry, exact, irreverent, fond of the system's own conventions and absurdities.
-- It is new. The premise that comes to mind first is the one every writer would use, and so is the second. Think of several that have nothing in common, discard the familiar, and keep the one that is strangest and still coherent. You are given two angles drawn at random as places to begin looking, and a list of premises already used on this player's machine, which yours must not resemble in subject or in mechanism.
+- It is new. The premise that comes to mind first is the one every writer would use, and so is the second. Think of several that have nothing in common, discard the familiar, and keep the one that is strangest and still coherent. You are given two angles drawn at random, and a list of premises already used on this player's machine, which yours must not resemble in subject or in mechanism. The angles are where to begin looking for an idea, not what the scene is about: let them suggest a situation, and do not make either of them its subject.
 - It is all your own invention: no characters, titles, plots or settings taken from existing books, films or games, and no real people, named or plainly meant.
 - It is fair and harmless: nothing that breaks the shell, the player's home or the basic tools; nothing the player could wreck beyond repair by trying things.
-- It is small. The player is waiting at a blank screen while you write, so decide quickly and write little: a build script of at most 40 lines, with no generated filler and no long texts. A scene is a few exact touches, not a world.
-- It really works. Every command in the build script must run as written on the machine described. Prefer plain files, permissions, timestamps, small wrapper scripts and background processes to anything fragile.
+{SIZE}- It really works. Every command in the build script must run as written on the machine described. Prefer plain files, permissions, timestamps, small wrapper scripts and background processes to anything fragile.
 
 Answer in exactly this form, each label alone on its own line, with nothing before HOSTNAME:
 HOSTNAME
@@ -224,7 +226,7 @@ one or two sentences: the hidden explanation
 BUILD
 a bash script (no code fence) that plants everything
 NOTES
-for Jane, under 200 words: each wrong detail, where it lives and which command reveals it, and the threads left loose"#;
+for Jane, under {NOTES} words: each wrong detail, where it lives and which command reveals it, and the threads left loose"#;
 
 fn section<'a>(text: &'a str, label: &str, next: Option<&str>) -> Option<&'a str> {
     let start = text.find(&format!("\n{label}\n"))? + label.len() + 2;
@@ -264,9 +266,66 @@ fn premises_file() -> std::path::PathBuf {
     crate::record::runs_dir().join("premises.log")
 }
 
-/// Writes this run's scene. `None` (no credentials, a failed or malformed answer, or
-/// `GIANTS_DRINK_SCENE=stock`) means the stock scene is used.
-pub async fn write_scene(record: &Recorder) -> Option<Scene> {
+fn scenes_dir() -> std::path::PathBuf {
+    crate::record::runs_dir().join("scenes")
+}
+
+fn waiting_scenes() -> Vec<std::path::PathBuf> {
+    let mut files: Vec<_> = std::fs::read_dir(scenes_dir())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+        .collect();
+    files.sort();
+    files
+}
+
+/// A scene written ahead of time by an earlier run, if one is waiting. It is used once.
+pub fn take_scene(record: &Recorder) -> Option<Scene> {
+    if std::env::var("GIANTS_DRINK_SCENE").as_deref() == Ok("stock") {
+        return None;
+    }
+    for path in waiting_scenes() {
+        let scene = std::fs::read_to_string(&path).ok().and_then(|text| serde_json::from_str::<Scene>(&text).ok());
+        let _ = std::fs::remove_file(&path);
+        if let Some(scene) = scene {
+            record.event("scene_taken", json!({ "file": path.display().to_string(), "premise": scene.premise }));
+            return Some(scene);
+        }
+    }
+    None
+}
+
+/// How a scene is being written.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Pace {
+    /// The player is watching the connection screen: quick and small.
+    Waiting,
+    /// In the background, for a later run: as much thought and room as it wants.
+    Ahead,
+}
+
+fn scene_writer(pace: Pace) -> String {
+    let (size, details, notes) = match pace {
+        Pace::Waiting => (
+            "- It is small. The player is waiting at a blank screen while you write, so decide quickly and write little: a build script of at most 40 lines, with no generated filler and no long texts. A scene is a few exact touches, not a world.\n",
+            "Four or five",
+            "200",
+        ),
+        Pace::Ahead => (
+            "- It is as rich as it needs to be. You are writing ahead of time and nobody is waiting, so take the room to make each detail exact and the machine feel lived in. The build script must still finish in under 30 seconds.\n",
+            "Five to eight",
+            "400",
+        ),
+    };
+    SCENE_WRITER.replace("{SIZE}", size).replace("{DETAILS}", details).replace("{NOTES}", notes)
+}
+
+/// Writes a scene. `None` (no credentials, a failed or malformed answer, or
+/// `GIANTS_DRINK_SCENE=stock`) means there is none.
+pub async fn write_scene(record: &Recorder, pace: Pace) -> Option<Scene> {
     if std::env::var("GIANTS_DRINK_SCENE").as_deref() == Ok("stock") {
         return None;
     }
@@ -277,19 +336,33 @@ pub async fn write_scene(record: &Recorder) -> Option<Scene> {
     let first = draw(&ANGLES);
     let second = ANGLES[(ANGLES.iter().position(|a| *a == first).unwrap_or(0) + 1 + std::process::id() as usize % (ANGLES.len() - 1)) % ANGLES.len()];
     let ask = format!("Angles for this scene: {first}; {second}.\n\nPremises already used: {used}");
-    let effort = match std::env::var("GIANTS_DRINK_SCENE_EFFORT").as_deref() {
+    // Waiting: low effort keeps the start short. Ahead: nobody is waiting, so think it through.
+    let (variable, default) = match pace {
+        Pace::Waiting => ("GIANTS_DRINK_SCENE_EFFORT", BetaEffortLevel::Low),
+        Pace::Ahead => ("GIANTS_DRINK_SCENE_AHEAD_EFFORT", BetaEffortLevel::Medium),
+    };
+    let effort = match std::env::var(variable).as_deref() {
+        Ok("low") => BetaEffortLevel::Low,
         Ok("medium") => BetaEffortLevel::Medium,
         Ok("high") => BetaEffortLevel::High,
-        _ => BetaEffortLevel::Low,
+        _ => default,
     };
-    let params = MessageCreateParams::new(design_model(), vec![BetaMessageParam::user(ask.clone())], 16000)
-        .system(SCENE_WRITER)
+    // The limit covers thinking as well as the answer. It is a ceiling, not a target: 64,000
+    // is far more than a scene needs, so nothing is cut short. A reply that long has to be
+    // streamed; the SDK refuses to wait for it in one piece.
+    let params = MessageCreateParams::new(design_model(), vec![BetaMessageParam::user(ask.clone())], 64000)
+        .system(scene_writer(pace))
         .output_config(BetaOutputConfig::new().effort(effort))
         .add_beta("server-side-fallback-2026-07-01")
         .fallbacks(BetaFallbacksParam::Default);
     let sent = Instant::now();
-    let call = client.beta().messages().create(&params);
-    let reply = match tokio::time::timeout(Duration::from_secs(150), call).await {
+    let call = async {
+        let mut stream = client.beta().messages().create_stream(&params).accumulate().await.map_err(|e| e.to_string())?;
+        while stream.try_next().await.map_err(|e| e.to_string())?.is_some() {}
+        stream.final_message().await.map_err(|e| e.to_string())
+    };
+    let limit = Duration::from_secs(if pace == Pace::Waiting { 150 } else { 900 });
+    let reply = match tokio::time::timeout(limit, call).await {
         Ok(Ok(reply)) => reply,
         Ok(Err(error)) => {
             record.event("error", json!({ "message": format!("scene call failed: {error}") }));
@@ -312,6 +385,7 @@ pub async fn write_scene(record: &Recorder) -> Option<Scene> {
     record.event(
         "scene",
         json!({
+            "pace": if pace == Pace::Waiting { "waiting" } else { "ahead" },
             "latency": (sent.elapsed().as_secs_f64() * 1000.0).round() / 1000.0,
             "model": format!("{:?}", reply.model),
             "output_tokens": reply.usage.output_tokens,
@@ -321,7 +395,66 @@ pub async fn write_scene(record: &Recorder) -> Option<Scene> {
             "parsed": scene.is_some(),
         }),
     );
+    // Remembered from the moment it is written, so the next writer steers clear of it.
+    if let Some(scene) = &scene {
+        if let Some(parent) = premises_file().parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(premises_file()) {
+            let _ = writeln!(file, "{}", scene.premise.replace('\n', " "));
+        }
+    }
     scene
+}
+
+/// How many scenes are kept waiting for later runs.
+const SCENES_AHEAD: usize = 2;
+
+/// In the background of a run: write a scene for a later one, try its build script in a
+/// throwaway machine, and keep it only if the script ran cleanly. The next start then has
+/// a scene at once, and one written without anybody waiting.
+pub async fn prepare_next(record: Recorder, blank_image: String) {
+    if waiting_scenes().len() >= SCENES_AHEAD {
+        return;
+    }
+    let Some(mut scene) = write_scene(&record, Pace::Ahead).await else { return };
+    let scratch = format!("giants-drink-scratch-{}", std::process::id());
+    let started = tokio::process::Command::new("docker")
+        .args([
+            "run", "-d", "--rm", "--network", "none", "--pids-limit", "1024", "--memory", "1g",
+            "--memory-swap", "1g", "--cpus", "2", "--name", &scratch, "--hostname", &scene.hostname,
+            "-u", "root", "--entrypoint", "sleep", &blank_image, "180",
+        ])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .await;
+    if !started.is_ok_and(|status| status.success()) {
+        record.event("scene_ahead", json!({ "kept": false, "why": "no scratch machine" }));
+        return;
+    }
+    let log = exec_with_input(&scratch, &["bash", "-l", "-s"], &scene.build, Duration::from_secs(60)).await;
+    let _ = tokio::process::Command::new("docker")
+        .args(["rm", "-f", &scratch])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .await;
+    let clean = log.trim_end().ends_with("[exit 0]");
+    record.event("scene_ahead", json!({ "kept": clean, "premise": scene.premise, "trial_log": log }));
+    if !clean {
+        return;
+    }
+    scene.log.clear();
+    let _ = std::fs::create_dir_all(scenes_dir());
+    let name = format!("{}-{}.json", crate::record::unix_now(), std::process::id());
+    if let Ok(text) = serde_json::to_string_pretty(&scene) {
+        // Written under another name first, so a half-written file is never taken for a scene.
+        let part = scenes_dir().join(format!("{name}.part"));
+        if std::fs::write(&part, text).is_ok() {
+            let _ = std::fs::rename(&part, scenes_dir().join(name));
+        }
+    }
 }
 
 async fn exec_with_input(container: &str, command: &[&str], input: &str, limit: Duration) -> String {
@@ -368,12 +501,6 @@ pub async fn build_scene(container: &str, scene: &mut Scene, record: &Recorder) 
     exec_with_input(container, &["sh", "-c", "chown -R player:player /home/player 2>/dev/null; touch /run/outpost-ready"], "", minute).await;
     record.event("scene_built", json!({ "hostname": scene.hostname, "login": scene.login, "premise": scene.premise, "log": scene.log }));
     let _ = SCENE_NOTES.set(format!("Its premise: {}\n{}", scene.premise, scene.notes));
-    if let Some(parent) = premises_file().parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(premises_file()) {
-        let _ = writeln!(file, "{}", scene.premise.replace('\n', " "));
-    }
 }
 
 #[cfg(test)]
@@ -387,6 +514,23 @@ mod scene_tests {
         assert_eq!(scene.login, "line one\nline two");
         assert_eq!(scene.build, "touch /x\necho NOTES are here");
         assert_eq!(scene.notes, "the file /x\nand more");
+    }
+
+    #[test]
+    fn each_pace_fills_in_the_writers_prompt() {
+        for pace in [Pace::Waiting, Pace::Ahead] {
+            let prompt = scene_writer(pace);
+            assert!(!prompt.contains('{') || !prompt.contains("{SIZE}"));
+            assert!(!prompt.contains("{DETAILS}") && !prompt.contains("{NOTES}"));
+        }
+        assert!(scene_writer(Pace::Waiting).contains("at most 40 lines"));
+        assert!(!scene_writer(Pace::Ahead).contains("at most 40 lines"));
+    }
+
+    #[test]
+    fn a_failed_call_is_put_plainly() {
+        assert!(unreachable("turn failed: 400 Your credit balance is too low").contains("out of credits"));
+        assert!(unreachable("something else").contains("could not be reached"));
     }
 
     #[test]
@@ -453,6 +597,7 @@ What makes a good one:
 - It is surprising. The first mechanism you think of is the one every designer reaches for, and so is the second. Think of several that have nothing in common, discard the familiar ones, and build the one a seasoned Unix user would not see coming. Prefer the machine behaving strangely to a note that explains things.
 - It starts from the angle you are given with the brief. The angle is a place to begin looking, drawn at random so that no two designs begin in the same place; follow it where it leads and leave it behind if it leads somewhere better.
 - It belongs to the story so far and leaves a thread for what comes next.
+- It asks for a different kind of work from the challenges before it. The scene is the setting, not the syllabus: a machine whose story is about one thing can still demand text processing in one challenge, process handling in the next and a small script after that. Look at what the player has already been asked to do, and do not ask for that skill again unless the brief shows they want more of it. If the player has said what they like or are tired of, that outranks everything else here.
 - It is fair: solvable with what is installed, with at least one way through that you have thought out step by step, and no way to wreck the machine by trying.
 - It can be built in a handful of commands.
 
@@ -551,13 +696,9 @@ async fn world_exec(container: &str, command: &str) -> Result<String, String> {
 }
 
 /// Runs one tool call. `Ok` is the result text, `Err` an error for the model.
-async fn tool_output(
-    client: &Client,
-    container: &str,
-    tx: &UnboundedSender<AppEvent>,
-    record: &Recorder,
-    call: &BetaToolUseBlock,
-) -> Result<String, String> {
+async fn tool_output(ctx: &Ctx, call: &BetaToolUseBlock) -> Result<String, String> {
+    let Ctx { client, container, tx, record, .. } = ctx;
+    let container = container.as_str();
     match call.name.as_str() {
         "world_exec" => {
             let input = call.parse_input::<WorldExec>().map_err(|e| e.to_string())?;
@@ -590,22 +731,27 @@ async fn tool_output(
         }
         "design" => {
             let input = call.parse_input::<Design>().map_err(|e| e.to_string())?;
-            log("  design");
-            design(client, record, input).await
+            if ctx.designing.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                return Ok("A design is already being worked out. It will reach you as its own message when it is ready; carry on until then.".into());
+            }
+            log("  design (started)");
+            let (client, record, designs, designing) =
+                (client.clone(), record.clone(), ctx.designs.clone(), ctx.designing.clone());
+            tokio::spawn(async move {
+                let result = design(&client, &record, input).await;
+                designing.store(false, std::sync::atomic::Ordering::SeqCst);
+                let _ = designs.send(result);
+            });
+            Ok("Started. The design will reach you by itself in about a minute, as a message of its own; do not wait for it or ask again. Until then carry on as usual: watch, answer, teach.".into())
         }
         name => Err(format!("Unknown tool: {name}")),
     }
 }
 
-async fn run_tool(
-    client: &Client,
-    container: &str,
-    tx: &UnboundedSender<AppEvent>,
-    record: &Recorder,
-    call: &BetaToolUseBlock,
-) -> BetaToolResultBlockParam {
+async fn run_tool(ctx: &Ctx, call: &BetaToolUseBlock) -> BetaToolResultBlockParam {
+    let record = &ctx.record;
     let started = Instant::now();
-    let output = tool_output(client, container, tx, record, call).await;
+    let output = tool_output(ctx, call).await;
     let (result, is_error) = match &output {
         Ok(text) => (text.as_str(), false),
         Err(text) => (text.as_str(), true),
@@ -665,13 +811,19 @@ pub fn describe(observation: &Observation) -> String {
 }
 
 /// One of Jane's turns: send the observation, run her tool calls until she is done.
-async fn turn(
-    client: &Client,
-    container: &str,
-    tx: &UnboundedSender<AppEvent>,
-    record: &Recorder,
-    mut params: MessageCreateParams,
-) -> anyhow::Result<MessageCreateParams> {
+/// What a turn needs to reach: the API, the machine, the screen, the recording, and the way
+/// a finished design comes back.
+struct Ctx {
+    client: Client,
+    container: String,
+    tx: UnboundedSender<AppEvent>,
+    record: Recorder,
+    designs: UnboundedSender<Result<String, String>>,
+    designing: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+async fn turn(ctx: &Ctx, mut params: MessageCreateParams) -> anyhow::Result<MessageCreateParams> {
+    let Ctx { client, record, .. } = ctx;
     for _ in 0..8 {
         let sent = Instant::now();
         let mut reply = client.beta().messages().create(&params).await?;
@@ -707,7 +859,7 @@ async fn turn(
             Some(BetaStopReason::ToolUse) => {
                 let mut results = Vec::new();
                 for call in reply.tool_uses() {
-                    results.push(run_tool(client, container, tx, record, call).await);
+                    results.push(run_tool(ctx, call).await);
                 }
                 params = params.add_message(reply).add_message(BetaMessageParam::user(results));
             }
@@ -761,37 +913,89 @@ pub async fn run(
         .add_tool(BetaTool::for_type::<Design>("design").description(
             "Have a challenge designed with more thought than you can spare between commands. Give \
              what you have seen of the player and the state of the machine; it decides what comes next and gives back an idea, build commands, \
-             ways through and hints. Takes up to a minute: call it ahead of need.",
+             ways through and hints. It works in the background: this returns at once and the design arrives about a minute later as \
+             its own message. Call it ahead of need.",
         ))
         .output_config(BetaOutputConfig::new().effort(BetaEffortLevel::Low))
         .cache_control(BetaCacheControl::ephemeral())
         .add_beta("server-side-fallback-2026-07-01")
         .fallbacks(BetaFallbacksParam::Default);
 
-    while let Some(mut observation) = observations.recv().await {
-        // If the player ran several commands while Jane was busy, only the latest screen matters.
-        let mut merged = 1;
-        while let Ok(mut newer) = observations.try_recv() {
-            newer.absorb(observation);
-            observation = newer;
-            merged += 1;
-        }
-        log("observation");
+    let (designs, mut designs_ready) = tokio::sync::mpsc::unbounded_channel();
+    let ctx = Ctx {
+        client,
+        container,
+        tx,
+        record,
+        designs,
+        designing: Default::default(),
+    };
+    let (tx, record) = (&ctx.tx, &ctx.record);
+    let mut said_unreachable: Option<Instant> = None;
+
+    loop {
+        // A turn starts with something the player did, or with a design coming back.
+        let text = tokio::select! {
+            observation = observations.recv() => {
+                let Some(mut observation) = observation else { break };
+                // If the player ran several commands while Jane was busy, only the latest screen matters.
+                let mut merged = 1;
+                while let Ok(mut newer) = observations.try_recv() {
+                    newer.absorb(observation);
+                    observation = newer;
+                    merged += 1;
+                }
+                log("observation");
+                let text = describe(&observation);
+                record.event(
+                    "observation_sent",
+                    json!({ "trigger": observation.trigger.name(), "merged": merged, "text": text }),
+                );
+                text
+            }
+            Some(design) = designs_ready.recv() => {
+                log("design arrived");
+                let text = match design {
+                    Ok(design) => format!("[The design you asked for is ready. The player has seen none of this. Build it when the moment is right, changing what no longer fits.]\n\n{design}"),
+                    Err(problem) => format!("[The design you asked for did not arrive: {problem}]"),
+                };
+                record.event("design_delivered", json!({ "text": text }));
+                text
+            }
+        };
         let _ = tx.send(AppEvent::JaneThinking(true));
-        let text = describe(&observation);
-        record.event(
-            "observation_sent",
-            json!({ "trigger": observation.trigger.name(), "merged": merged, "text": text }),
-        );
         let attempt = params.clone().add_message(BetaMessageParam::user(text));
-        match turn(&client, &container, &tx, &record, attempt).await {
+        match turn(&ctx, attempt).await {
             Ok(next) => params = next,
             // A failed turn is dropped whole, so the history stays valid for the next one.
             Err(error) => {
                 log(&format!("turn failed: {error:#}"));
                 record.event("error", json!({ "message": format!("turn failed: {error:#}") }));
+                // Tell the player, but not on every command.
+                if said_unreachable.is_none_or(|at| at.elapsed() > Duration::from_secs(120)) {
+                    said_unreachable = Some(Instant::now());
+                    let _ = tx.send(AppEvent::JaneUnreachable(unreachable(&format!("{error:#}"))));
+                }
             }
         }
         let _ = tx.send(AppEvent::JaneThinking(false));
     }
+}
+
+/// One plain line for the player when a call to the model fails.
+pub fn unreachable(error: &str) -> String {
+    let lower = error.to_lowercase();
+    let why = if lower.contains("credit balance") {
+        "the API account is out of credits".to_string()
+    } else if lower.contains("401") || lower.contains("authentication") || lower.contains("invalid_grant") {
+        "the sign-in has expired (run `ant auth login`)".to_string()
+    } else if lower.contains("429") || lower.contains("rate limit") {
+        "the API is rate-limiting requests".to_string()
+    } else if lower.contains("overloaded") || lower.contains("529") {
+        "the API is overloaded".to_string()
+    } else {
+        let short: String = error.chars().take(70).collect();
+        format!("the model could not be reached ({short})")
+    };
+    format!("Jane has gone quiet: {why}. The shell still works.")
 }

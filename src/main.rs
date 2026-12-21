@@ -37,6 +37,8 @@ pub enum AppEvent {
     JaneSay { text: String, mood: sprite::Mood },
     /// Jane has started (true) or finished (false) working out a reply.
     JaneThinking(bool),
+    /// A call to the model failed; one plain line to show the player.
+    JaneUnreachable(String),
     /// Jane offers a command as ghost text; `reply` gets the tool result.
     Suggest {
         command: String,
@@ -296,14 +298,22 @@ async fn run(
     // With Jane awake, the scene is written fresh for each run and built into a blank machine
     // before the player's shell starts. The wait is dressed as a connection being made.
     let began = Instant::now();
+    // A scene written ahead by an earlier run is used at once; otherwise one is written now.
     let mut scene = if jane_enabled {
-        connecting_while(terminal, began, jane::write_scene(record)).await?
+        match jane::take_scene(record) {
+            Some(scene) => Some(scene),
+            None => connecting_while(terminal, began, jane::write_scene(record, jane::Pace::Waiting)).await?,
+        }
     } else {
         None
     };
+    let blank = std::env::var("GIANTS_DRINK_BLANK_IMAGE").unwrap_or_else(|_| format!("{image}:blank"));
+    if jane_enabled && std::env::var("GIANTS_DRINK_SCENE").as_deref() != Ok("stock") {
+        // And one is written in the background for a later run.
+        tokio::spawn(jane::prepare_next(record.clone(), blank.clone()));
+    }
     let mut shell = match &scene {
         Some(written) => {
-            let blank = std::env::var("GIANTS_DRINK_BLANK_IMAGE").unwrap_or_else(|_| format!("{image}:blank"));
             shell::Shell::spawn(area.height, area.width, &blank, &written.hostname, true, app_tx.clone())?
         }
         None => shell::Shell::spawn(area.height, area.width, image, "outpost", false, app_tx.clone())?,
@@ -325,6 +335,8 @@ async fn run(
     }
 
     let mut avatar = sprite::Avatar::new(sprites);
+    // A line from the game itself, not from Jane, and when it was raised.
+    let mut notice: Option<(String, Instant)> = None;
     if demo {
         avatar.say("this is only a test. carry on.", sprite::Mood::Amused, area);
         // And a canned suggestion, held until the first prompt is empty.
@@ -499,6 +511,10 @@ async fn run(
                     suggestion = Some(ghost::Ghost { command, comment, mood, visible, shown: false });
                     let _ = reply.send(result);
                 }
+                AppEvent::JaneUnreachable(line) => {
+                    record.event("notice", json!({ "text": line }));
+                    notice = Some((line, Instant::now()));
+                }
                 AppEvent::JaneThinking(thinking) => {
                     record.event("thinking", json!({ "on": thinking }));
                     avatar.set_thinking(thinking);
@@ -575,6 +591,16 @@ async fn run(
                         ghost::render(frame.buffer_mut(), area, (cursor_row, cursor_col), &offer.command);
                     }
                     avatar.render(frame.buffer_mut(), area);
+                    // Out of character: a plain line across the top when the model cannot be reached.
+                    if let Some((line, since)) = &notice {
+                        if since.elapsed() < Duration::from_secs(20) && area.height > 0 {
+                            let style = ratatui::style::Style::default()
+                                .fg(ratatui::style::Color::Black)
+                                .bg(ratatui::style::Color::Yellow);
+                            let text = format!(" {line} ");
+                            frame.buffer_mut().set_stringn(0, 0, &text, area.width as usize, style);
+                        }
+                    }
                     if !screen.hide_cursor() && screen.scrollback() == 0 {
                         frame.set_cursor_position((cursor_col, cursor_row));
                     }
