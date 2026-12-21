@@ -33,12 +33,29 @@ const INK: Rgb = (0xc8, 0xcc, 0xd8);
 const FAINT: Rgb = (0x5a, 0x60, 0x78);
 
 /// Milliseconds before the log starts, and between its lines.
-const LOG_STARTS: u64 = 2000;
+pub const LOG_STARTS: u64 = 2000;
 const LOG_EVERY: u64 = 2600;
+/// How long the log waits for lines written for this run before it uses its own.
+pub const LINES_WAIT: u64 = 8000;
+
+/// The lines a log is made of, and when it began. Fixed once chosen, so that a line already
+/// on the screen never changes.
+#[derive(Clone, Copy)]
+pub struct Lines<'a> {
+    /// Milliseconds since the screen came up.
+    pub starts: u64,
+    pub lines: &'a [String],
+}
+
+/// The screen's own lines, as owned strings.
+pub fn stock_lines() -> Vec<String> {
+    WORK.iter().map(|line| line.to_string()).collect()
+}
 
 /// What is being done while the player waits. Each line is true of every scene: they say
-/// what kind of work is going on, never what the player will find.
-const WORK: [&str; 22] = [
+/// what kind of work is going on, never what the player will find. This list is the fallback:
+/// a run normally shows lines written for it by the small model (see `Lines`).
+pub const WORK: [&str; 22] = [
     "choosing what went wrong here",
     "inventing a history for this machine",
     "deciding who used to work here",
@@ -104,18 +121,23 @@ pub struct Entry {
 
 /// The log as it stands `millis` after the screen came up. `building` is when the scene was
 /// finished and the machine began to be built, if it has been.
-pub fn log(millis: u64, seed: u64, building: Option<u64>) -> Vec<Entry> {
+pub fn log(millis: u64, seed: u64, building: Option<u64>, source: Option<Lines>) -> Vec<Entry> {
     let mut entries = Vec::new();
+    let (starts, work) = match source {
+        Some(source) if !source.lines.is_empty() => (source.starts, source.lines),
+        // No lines chosen yet: nothing to say but the hand-off below.
+        _ => (u64::MAX, &[][..]),
+    };
     let writing_ends = building.unwrap_or(u64::MAX);
-    let mut at = LOG_STARTS;
+    let mut at = starts;
     let mut step = 0u64;
     while at <= millis && at < writing_ends {
         // A different order each run, and no line twice until all have been used.
-        let lap = step / WORK.len() as u64;
-        let mut order: Vec<usize> = (0..WORK.len()).collect();
+        let lap = step / work.len() as u64;
+        let mut order: Vec<usize> = (0..work.len()).collect();
         order.sort_by_key(|i| hash(seed ^ lap, *i as u64));
-        let text = WORK[order[(step % WORK.len() as u64) as usize]];
-        entries.push(Entry { at, text: text.to_string(), verdict: None });
+        let text = &work[order[(step % work.len() as u64) as usize]];
+        entries.push(Entry { at, text: text.clone(), verdict: None });
         // Say so, once, when the wait has become long.
         if step == 22 {
             entries.push(Entry { at, text: "this is taking longer than usual. still working".into(), verdict: None });
@@ -254,8 +276,8 @@ fn connection(buf: &mut Buffer, area: Rect, millis: u64) {
 }
 
 /// The log, newest line at the bottom and typing itself out; older lines fade as they rise.
-fn log_lines(buf: &mut Buffer, area: Rect, millis: u64, seed: u64, building: Option<u64>) {
-    let entries = log(millis, seed, building);
+fn log_lines(buf: &mut Buffer, area: Rect, millis: u64, seed: u64, building: Option<u64>, source: Option<Lines>) {
+    let entries = log(millis, seed, building, source);
     // Leave the connection lines and a gap above, and a clear row below.
     let room = (area.height.saturating_sub(6) as usize).min(7);
     let shown = &entries[entries.len().saturating_sub(room)..];
@@ -292,9 +314,9 @@ fn log_lines(buf: &mut Buffer, area: Rect, millis: u64, seed: u64, building: Opt
     text(buf, area, x, area.height.saturating_sub(1), &clock, Style::default().fg(rgb(FAINT)).add_modifier(Modifier::DIM));
 }
 
-/// One frame. `building` is the time, since the screen came up, at which the scene was
+/// One frame. `source` is the log's lines, once they have been chosen. `building` is the time, since the screen came up, at which the scene was
 /// finished and the machine began to be built.
-pub fn draw(buf: &mut Buffer, area: Rect, elapsed: Duration, seed: u64, building: Option<Duration>) {
+pub fn draw(buf: &mut Buffer, area: Rect, elapsed: Duration, seed: u64, building: Option<Duration>, source: Option<Lines>) {
     if area.width == 0 || area.height == 0 {
         return;
     }
@@ -307,7 +329,7 @@ pub fn draw(buf: &mut Buffer, area: Rect, elapsed: Duration, seed: u64, building
     }
     connection(buf, area, millis);
     if area.height >= 6 {
-        log_lines(buf, area, millis, seed, building.map(|at| at.as_millis() as u64));
+        log_lines(buf, area, millis, seed, building.map(|at| at.as_millis() as u64), source);
     }
 }
 
@@ -318,17 +340,24 @@ mod tests {
     fn frame(width: u16, height: u16, millis: u64, building: Option<u64>) -> Vec<String> {
         let area = Rect::new(0, 0, width, height);
         let mut buf = Buffer::empty(area);
-        draw(&mut buf, area, Duration::from_millis(millis), 7, building.map(Duration::from_millis));
+        let stock = stock_lines();
+        let source = Some(Lines { starts: LOG_STARTS, lines: &stock });
+        draw(&mut buf, area, Duration::from_millis(millis), 7, building.map(Duration::from_millis), source);
         (0..height)
             .map(|y| (0..width).map(|x| buf[(x, y)].symbol().to_string()).collect::<String>())
             .collect()
     }
 
+    fn stock_log(millis: u64, seed: u64, building: Option<u64>) -> Vec<Entry> {
+        let stock = stock_lines();
+        log(millis, seed, building, Some(Lines { starts: LOG_STARTS, lines: &stock }))
+    }
+
     #[test]
     fn the_log_grows_a_line_at_a_time_and_signs_off_all_but_the_last() {
-        assert!(log(1999, 1, None).is_empty());
-        assert_eq!(log(2000, 1, None).len(), 1);
-        let entries = log(LOG_STARTS + LOG_EVERY * 3 + 5, 1, None);
+        assert!(stock_log(1999, 1, None).is_empty());
+        assert_eq!(stock_log(2000, 1, None).len(), 1);
+        let entries = stock_log(LOG_STARTS + LOG_EVERY * 3 + 5, 1, None);
         assert_eq!(entries.len(), 4);
         assert!(entries[..3].iter().all(|entry| entry.verdict.is_some()));
         assert_eq!(entries[3].verdict, None);
@@ -336,28 +365,41 @@ mod tests {
 
     #[test]
     fn no_line_repeats_until_every_one_has_been_used() {
-        let entries = log(LOG_STARTS + LOG_EVERY * (WORK.len() as u64 - 1), 3, None);
+        let entries = stock_log(LOG_STARTS + LOG_EVERY * (WORK.len() as u64 - 1), 3, None);
         let mut texts: Vec<&str> = entries.iter().map(|entry| entry.text.as_str()).collect();
         assert_eq!(texts.len(), WORK.len());
         texts.sort();
         texts.dedup();
         assert_eq!(texts.len(), WORK.len());
         // And another run reads them in another order.
-        assert_ne!(log(20_000, 3, None), log(20_000, 4, None));
+        assert_ne!(stock_log(20_000, 3, None), stock_log(20_000, 4, None));
     }
 
     #[test]
     fn building_ends_the_log_with_one_line() {
-        let entries = log(30_000, 1, Some(9_000));
+        let entries = stock_log(30_000, 1, Some(9_000));
         assert_eq!(entries.last().unwrap().text, "scene written. building the machine");
         assert!(entries.iter().all(|entry| entry.at <= 9_000));
-        assert_eq!(entries.len(), log(8_999, 1, None).len() + 1);
+        assert_eq!(entries.len(), stock_log(8_999, 1, None).len() + 1);
     }
 
     #[test]
     fn a_long_wait_is_admitted_once() {
-        let entries = log(120_000, 1, None);
+        let entries = stock_log(120_000, 1, None);
         assert_eq!(entries.iter().filter(|entry| entry.text.contains("longer than usual")).count(), 1);
+    }
+
+    #[test]
+    fn the_log_uses_the_lines_it_is_given_from_when_they_start() {
+        let fresh = vec!["first".to_string(), "second".to_string()];
+        let source = Some(Lines { starts: 3300, lines: &fresh });
+        assert!(log(3299, 1, None, source).is_empty());
+        let entries = log(3300 + LOG_EVERY, 1, None, source);
+        assert_eq!(entries.iter().map(|entry| entry.at).collect::<Vec<_>>(), [3300, 3300 + LOG_EVERY]);
+        assert!(entries.iter().all(|entry| fresh.contains(&entry.text)));
+        // Before any lines are chosen there is no log, but the hand-off is still announced.
+        assert!(log(4000, 1, None, None).is_empty());
+        assert_eq!(log(4000, 1, Some(3000), None).len(), 1);
     }
 
     #[test]
@@ -381,7 +423,9 @@ mod tests {
         let area = Rect::new(0, 0, 120, 34);
         for (name, millis, building) in [("early", 3200, None), ("waiting", 16_500, None), ("building", 18_200, Some(17_000))] {
             let mut buf = Buffer::empty(area);
-            draw(&mut buf, area, Duration::from_millis(millis), 7, building.map(Duration::from_millis));
+            let stock = stock_lines();
+            let source = Some(Lines { starts: LOG_STARTS, lines: &stock });
+            draw(&mut buf, area, Duration::from_millis(millis), 7, building.map(Duration::from_millis), source);
             std::fs::write(format!("{dir}/loading-{name}.cells"), crate::gallery::dump(&buf)).unwrap();
         }
     }

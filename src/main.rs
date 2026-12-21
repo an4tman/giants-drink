@@ -254,6 +254,7 @@ async fn preview_loading(terminal: &mut ratatui::DefaultTerminal) -> Result<()> 
     let mut keys = EventStream::new();
     let mut tick = tokio::time::interval(Duration::from_millis(66));
     let (mut began, mut building, mut seed) = (Instant::now(), None, std::process::id() as u64);
+    let stock = loading::stock_lines();
     loop {
         tokio::select! {
             Some(Ok(event)) = keys.next() => {
@@ -270,10 +271,32 @@ async fn preview_loading(terminal: &mut ratatui::DefaultTerminal) -> Result<()> 
             _ = tick.tick() => {
                 terminal.draw(|frame| {
                     let area = frame.area();
-                    loading::draw(frame.buffer_mut(), area, began.elapsed(), seed, building);
+                    let source = Some(loading::Lines { starts: loading::LOG_STARTS, lines: &stock });
+                    loading::draw(frame.buffer_mut(), area, began.elapsed(), seed, building, source);
                 })?;
             }
         }
+    }
+}
+
+/// The loading screen's state across the two waits it covers (the scene being written, then
+/// built): when it came up, and the lines of its log once they are chosen.
+struct Loading {
+    began: Instant,
+    /// Lines being written for this run by the small model, until they arrive or are given up on.
+    writing: Option<tokio::task::JoinHandle<Option<Vec<String>>>>,
+    /// When the log starts (milliseconds since `began`) and what it says.
+    lines: Option<(u64, Vec<String>)>,
+}
+
+impl Loading {
+    /// Settles the log's lines: the fresh ones if they have come, the screen's own if the
+    /// wait for them has run out.
+    fn settle(&mut self, fresh: Option<Vec<String>>) {
+        let now = self.began.elapsed().as_millis() as u64;
+        let lines = fresh.unwrap_or_else(loading::stock_lines);
+        self.lines = Some((now.max(loading::LOG_STARTS), lines));
+        self.writing = None;
     }
 }
 
@@ -281,7 +304,7 @@ async fn preview_loading(terminal: &mut ratatui::DefaultTerminal) -> Result<()> 
 /// before it finished.
 async fn connecting_while<T>(
     terminal: &mut ratatui::DefaultTerminal,
-    began: Instant,
+    state: &mut Loading,
     building: Option<Duration>,
     work: impl std::future::Future<Output = T>,
 ) -> Result<Option<T>> {
@@ -292,6 +315,9 @@ async fn connecting_while<T>(
     loop {
         tokio::select! {
             done = &mut work => return Ok(Some(done)),
+            fresh = async { state.writing.as_mut().expect("checked").await }, if state.writing.is_some() => {
+                state.settle(fresh.ok().flatten());
+            }
             Some(Ok(event)) = keys.next() => {
                 if let Event::Key(key) = event {
                     let ctrl_c = key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL);
@@ -301,9 +327,18 @@ async fn connecting_while<T>(
                 }
             }
             _ = tick.tick() => {
+                // Fresh lines that are not here in time are done without.
+                if state.lines.is_none() && state.began.elapsed().as_millis() as u64 >= loading::LINES_WAIT {
+                    if let Some(late) = state.writing.take() {
+                        late.abort();
+                    }
+                    state.settle(None);
+                }
+                let source = state.lines.as_ref().map(|(starts, lines)| loading::Lines { starts: *starts, lines });
+                let elapsed = state.began.elapsed();
                 terminal.draw(|frame| {
                     let area = frame.area();
-                    loading::draw(frame.buffer_mut(), area, began.elapsed(), seed, building);
+                    loading::draw(frame.buffer_mut(), area, elapsed, seed, building, source);
                 })?;
             }
         }
@@ -357,14 +392,20 @@ async fn run(
     // With Jane awake, the scene is written fresh for each run and built into a blank machine
     // before the player's shell starts. The wait is dressed as a connection being made.
     let began = Instant::now();
+    let mut state = Loading { began, writing: None, lines: None };
     // A scene written ahead by an earlier run is used at once; otherwise one is written now.
     let mut scene = if jane_enabled {
         match jane::take_scene(record) {
             Some(scene) => Some(scene),
-            None => match connecting_while(terminal, began, None, jane::write_scene(record, jane::Pace::Waiting)).await? {
-                Some(scene) => scene,
-                None => return Ok(End::Quit),
-            },
+            None => {
+                // The small model writes this wait's log lines while the scene is written.
+                let for_lines = record.clone();
+                state.writing = Some(tokio::spawn(async move { jane::loading_lines(&for_lines).await }));
+                match connecting_while(terminal, &mut state, None, jane::write_scene(record, jane::Pace::Waiting)).await? {
+                    Some(scene) => scene,
+                    None => return Ok(End::Quit),
+                }
+            }
         }
     } else {
         None
@@ -382,7 +423,7 @@ async fn run(
     };
     if let Some(written) = scene.as_mut() {
         let container = shell.container.clone();
-        let built = connecting_while(terminal, began, Some(began.elapsed()), async {
+        let built = connecting_while(terminal, &mut state, Some(began.elapsed()), async {
             // Give docker a moment to have the container up before the first exec.
             tokio::time::sleep(Duration::from_millis(700)).await;
             jane::build_scene(&container, written, record).await

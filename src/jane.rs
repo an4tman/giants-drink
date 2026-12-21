@@ -352,7 +352,7 @@ pub async fn write_scene(record: &Recorder, pace: Pace) -> Option<Scene> {
     // streamed; the SDK refuses to wait for it in one piece.
     let sent = Instant::now();
     let limit = Duration::from_secs(if pace == Pace::Waiting { 150 } else { 900 });
-    let reply = match complete(&backend, &scene_writer(pace), &ask, effort, 64000, limit).await {
+    let reply = match complete(&backend, &design_model(), &scene_writer(pace), &ask, effort, 64000, limit).await {
         Ok(reply) => reply,
         Err(error) => {
             record.event("error", json!({ "message": format!("scene call failed: {error}") }));
@@ -507,6 +507,12 @@ mod scene_tests {
     }
 
     #[test]
+    fn loading_lines_are_tidied_and_the_unfit_dropped() {
+        let lines = loading_lines_from("1. Aging the log files.\n- sweeping up, badly\nok\nsweeping up, badly\n\nthis one goes on for far too long to fit on the line of a loading screen at all");
+        assert_eq!(lines, ["aging the log files", "sweeping up, badly"]);
+    }
+
+    #[test]
     fn a_failed_call_is_put_plainly() {
         assert!(unreachable("turn failed: 400 Your credit balance is too low").contains("out of credits"));
         assert!(unreachable("something else").contains("could not be reached"));
@@ -589,6 +595,88 @@ SIGNS: what the player's commands will look like when they are on the trail, and
 HINTS: one line for each rung: warm or cold, a direction, the tool's name, the command.
 NEXT: the thread it leaves."#;
 
+/// The small, quick model, for jobs that must finish while the player is still looking at
+/// the first second of a loading screen.
+pub fn fast_model() -> String {
+    std::env::var("GIANTS_DRINK_FAST_MODEL").unwrap_or_else(|_| "claude-haiku-5-5".into())
+}
+
+const LOADING_WRITER: &str = r#"You write the status lines of a loading screen, for a game played in a real Linux shell. While the player waits, the game is inventing a machine for them: an ordinary-looking computer with a history, on which a few details have been made slightly wrong on purpose. The screen shows a log of that work, one line at a time, like a kernel booting.
+
+Write 14 lines. Each one says, in a few dry words, something being done to prepare such a machine. The humour is a system administrator's: deadpan, exact, a little guilty, fond of the machine's own absurdities.
+
+Rules:
+- Each line is a phrase beginning with a verb in the -ing form, all lower case, with no full stop at the end, and at most 48 characters.
+- Say what kind of work is going on, never what the player will find. Name no file, command, user, program, date or object that someone could go looking for: the player must not take a line for a clue.
+- Do not mention the player, the game, loading, waiting or an AI.
+- No two lines about the same thing, and no running joke.
+- Every line is about the computer: its files, records, clocks, accounts, logs, wiring, dust. You are given a voice to write in. The voice colours the choice of words and the attitude; it never changes the subject, so a caretaker's lines are still about a machine and not about a house.
+- You are also given a few lines from an older list. They show the form only: reuse none of them and do not paraphrase them.
+
+Answer with the 14 lines and nothing else, one to a line, with no numbers or bullets."#;
+
+/// Voices for the loading lines, one drawn per run so that the lists differ.
+const VOICES: [&str; 10] = [
+    "a night-shift operator near the end of a long week",
+    "a stagehand dressing a set before the curtain",
+    "a forger who takes pride in the work",
+    "a museum conservator handling something old",
+    "a burglar tidying up on the way out",
+    "a junior administrator who is sure it will be fine",
+    "an auditor who has stopped asking questions",
+    "a caretaker closing a building for the winter",
+    "a clerk filing things where they will not be found",
+    "a ship's engineer coaxing an old engine",
+];
+
+/// Reads the small model's answer into lines fit to show: short, plain, one of each.
+pub fn loading_lines_from(answer: &str) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    for line in answer.lines() {
+        let line = line
+            .trim()
+            .trim_start_matches(|c: char| c.is_ascii_digit() || matches!(c, '.' | ')' | '-' | '*' | '•' | ' '))
+            .trim_end_matches(['.', ' '])
+            .to_lowercase();
+        let length = line.chars().count();
+        if (8..=56).contains(&length) && !line.chars().any(char::is_control) && !lines.contains(&line) {
+            lines.push(line);
+        }
+    }
+    lines
+}
+
+/// Fresh lines for this run's loading screen, from the small model. `None` if it cannot be
+/// reached or answers with too little; the screen then uses its own list.
+pub async fn loading_lines(record: &Recorder) -> Option<Vec<String>> {
+    let backend = Backend::from_env().ok()?;
+    let voice = draw(&VOICES);
+    let old = crate::loading::WORK;
+    let at = std::process::id() as usize;
+    let shown: Vec<&str> = (0..3).map(|i| old[(at + i * 7) % old.len()]).collect();
+    let ask = format!("Voice: {voice}.
+
+Old lines, for form only:
+- {}", shown.join("
+- "));
+    let sent = Instant::now();
+    let reply = complete(&backend, &fast_model(), LOADING_WRITER, &ask, BetaEffortLevel::Low, 1200, Duration::from_secs(12)).await;
+    let (lines, problem) = match &reply {
+        Ok(reply) => (loading_lines_from(&reply.text), None),
+        Err(error) => (Vec::new(), Some(error.clone())),
+    };
+    record.event(
+        "loading_lines",
+        json!({
+            "latency": (sent.elapsed().as_secs_f64() * 1000.0).round() / 1000.0,
+            "voice": voice,
+            "lines": lines,
+            "error": problem,
+        }),
+    );
+    (lines.len() >= 8).then_some(lines)
+}
+
 pub fn design_model() -> String {
     std::env::var("GIANTS_DRINK_DESIGN_MODEL").unwrap_or_else(|_| model())
 }
@@ -606,7 +694,7 @@ async fn design(backend: &Backend, record: &Recorder, brief: Design) -> Result<S
         None => ask,
     };
     let sent = Instant::now();
-    let reply = match complete(backend, DESIGNER, &ask, BetaEffortLevel::High, 20000, Duration::from_secs(180)).await {
+    let reply = match complete(backend, &design_model(), DESIGNER, &ask, BetaEffortLevel::High, 20000, Duration::from_secs(180)).await {
         Ok(reply) => reply,
         Err(error) => return Err(format!("The design call failed: {error}. Design it yourself this time.")),
     };
@@ -822,6 +910,7 @@ fn effort_name(effort: &BetaEffortLevel) -> &'static str {
 /// one is not cut off by the limit on unstreamed replies.
 async fn complete(
     backend: &Backend,
+    model: &str,
     system: &str,
     ask: &str,
     effort: BetaEffortLevel,
@@ -830,15 +919,17 @@ async fn complete(
 ) -> Result<Answer, String> {
     match backend {
         Backend::Local => {
-            let reply = crate::local::complete(system, ask, &design_model(), effort_name(&effort), limit).await?;
+            let reply = crate::local::complete(system, ask, model, effort_name(&effort), limit).await?;
             Ok(Answer { text: reply.text, model: reply.model, output_tokens: reply.output_tokens, stop_reason: reply.stop_reason })
         }
         Backend::Api(client) => {
-            let params = MessageCreateParams::new(design_model(), vec![BetaMessageParam::user(ask.to_string())], max_tokens)
+            let mut params = MessageCreateParams::new(model.to_string(), vec![BetaMessageParam::user(ask.to_string())], max_tokens)
                 .system(system.to_string())
-                .output_config(BetaOutputConfig::new().effort(effort))
-                .add_beta("server-side-fallback-2026-07-01")
-                .fallbacks(BetaFallbacksParam::Default);
+                .output_config(BetaOutputConfig::new().effort(effort));
+            // The small model has no server-side fallback to hand a refusal to.
+            if !model.contains("haiku") {
+                params = params.add_beta("server-side-fallback-2026-07-01").fallbacks(BetaFallbacksParam::Default);
+            }
             let call = async {
                 let mut stream = client.beta().messages().create_stream(&params).accumulate().await.map_err(|e| e.to_string())?;
                 while stream.try_next().await.map_err(|e| e.to_string())?.is_some() {}
