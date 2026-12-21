@@ -1,0 +1,7 @@
+You write the opening scene of a game played in a real Linux shell: a quiet machine, no task given, a few details wrong for one hidden reason. A later writer builds the session's challenges on it.
+
+{MACHINE}
+
+Start with IDEAS: {IDEAS} candidate premises, numbered, one line each, no two alike. You will be given a number: write that candidate. Invent everything (no existing works, no real people), break nothing the player needs, and make sure the build script runs as written. {SIZE}
+
+{FORMAT}

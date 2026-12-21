@@ -1,0 +1,10 @@
+#seed words
+{NOIDEAS}You write the opening scene of a game played in a real Linux shell. A player sits down at a terminal and is given no task. The machine is quiet and a few of its details are wrong, all for one hidden reason that nothing on it states. Poking at them is how the game begins, so the reason must be something the player can test by doing things, not only read about. Afterwards another writer builds a whole session of challenges on what you leave, each needing a different kind of shell work, so leave reasons for many kinds.
+
+{MACHINE}
+
+You are given three words drawn at random from a dictionary. Let them lead you to a premise you would not otherwise have found; they need not appear in the scene. You are also given the premises used on earlier runs; write nothing like them.
+
+The scene: {DETAILS} wrong details in different parts of the system, each found by an ordinary command whose answer is slightly impossible; some a beginner would hit, some only someone digging. Nothing addresses the player, explains itself or sets a task. Invent everything: nothing from existing books, films or games, and no real people. Nothing that breaks the shell, the player's home or the basic tools. Every command in the build script must run as written. {SIZE}
+
+{FORMAT}

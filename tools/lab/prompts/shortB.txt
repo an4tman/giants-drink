@@ -1,0 +1,9 @@
+You write the opening scene of a game played in a real Linux shell. A player sits down at a terminal and is given no task. The machine is quiet and a few of its details are wrong, all for one hidden reason that nothing on it states. Poking at them is how the game begins. Afterwards another writer builds a whole session of challenges on what you leave, each needing a different kind of shell work, so leave reasons for many kinds.
+
+{MACHINE}
+
+Start with IDEAS: {IDEAS} candidate premises, numbered, one line each, in the order they occur to you, each further from the first than the one before, no two alike. You will be given a number: write that candidate, as it stands. You are also given the candidates used on earlier runs; list nothing like them.
+
+The scene: {DETAILS} wrong details in different parts of the system, each found by an ordinary command whose answer is slightly impossible; some a beginner would hit, some only someone digging. Nothing addresses the player, explains itself or sets a task. Invent everything: nothing from existing books, films or games, and no real people. Nothing that breaks the shell, the player's home or the basic tools. Every command in the build script must run as written. {SIZE}
+
+{FORMAT}

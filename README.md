@@ -31,11 +31,14 @@ cargo run
 - `GIANTS_DRINK_DESIGN_MODEL` picks the model for the `design` tool, the slower high-effort call that plans each challenge (default: the same model).
 - Each run plays in a scene written for it alone: at startup the model writes a premise, a login
   notice and a build script, and the game plants them in a blank machine (`giants-drink-world:blank`,
-  or `GIANTS_DRINK_BLANK_IMAGE`) before the prompt appears. There is no fixed list of topics: the
-  writer first lists its own candidate premises (12 while you wait, 30 when writing ahead) and the
-  game picks one by number, away from the first few, so that it is never the model's favourite.
-  The last 12 used are kept, a line each, in `premises.log` beside the runs so that they are not
-  repeated. The designer of later challenges works the same way, from eight candidates.
+  or `GIANTS_DRINK_BLANK_IMAGE`) before the prompt appears. What makes each scene
+  different is three words drawn at random from the dictionary in the world image
+  (`/usr/share/dict/words`), given to the writer as a place to start; there is no list of topics.
+  The last six premises are kept, a line each, in `premises.log` beside the runs so that they are
+  not repeated. The designer of later challenges gets three words of its own, and the tricks it
+  has already used on this player (`tricks.log`). `tools/lab/lab.py` is the rig these prompts were
+  compared with: it writes scenes from several candidate prompts and has blind judges score them
+  and group the ones that are alike.
 - `giants-drink try scene|ahead|lines` prints what the models write (a scene with its candidates, or
   the loading lines) without starting a game; `try design PLAYER STATE` does the same for a design.
 - `cargo run -- loading` previews the loading screen without a model call (`b` marks the scene as

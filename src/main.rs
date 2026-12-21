@@ -140,10 +140,6 @@ async fn main() -> Result<()> {
                 let pace = if pace == "ahead" { jane::Pace::Ahead } else { jane::Pace::Waiting };
                 match jane::write_scene(&record, pace).await {
                     Some(scene) => {
-                        for (index, idea) in scene.ideas.iter().enumerate() {
-                            let mark = if *idea == scene.idea { ">" } else { " " };
-                            println!("{mark}{:>2}. {idea}", index + 1);
-                        }
                         println!("HOST {}\nLOGIN {}\nPREMISE {}\nNOTES {}", scene.hostname, scene.login, scene.premise, scene.notes);
                     }
                     None => println!("no scene"),

@@ -12,7 +12,7 @@ RUN echo 'path-include /usr/share/man/man[1-9]/*' >> /etc/dpkg/dpkg.cfg.d/docker
  && apt-get update \
  && apt-get install -y --no-install-recommends \
       vim htop less procps python3 file tree nano bash-completion \
-      man-db s-nail sudo libnss-myhostname \
+      man-db s-nail sudo libnss-myhostname wamerican \
  && apt-get install -y --no-install-recommends --reinstall \
       bash coreutils findutils grep sed tar gzip util-linux passwd login \
  && rm -rf /var/lib/apt/lists/*
@@ -23,6 +23,7 @@ RUN sed -i 's/^hosts:.*/hosts:          files myhostname/' /etc/nsswitch.conf \
  && ln -s s-nail /usr/bin/mailx \
  && chmod 755 /usr/local/lib/outpost/rc \
  && chown root:mail /var/mail && chmod 2775 /var/mail \
+ && mkdir -p /etc/cron.d \
  && : > /etc/motd
 RUN printf '%s\n' '' '# Shell integration: OSC 133 marks tell the game where prompts start and how commands ended.' '__gd_mark() { printf "\033]133;D;%s\007" "$?"; }' 'PROMPT_COMMAND="__gd_mark${PROMPT_COMMAND:+;$PROMPT_COMMAND}"' 'PS1="\[\033]133;A\007\]$PS1\[\033]133;B\007\]"' 'PS0="\033]133;C\007"' >> /home/player/.bashrc
 USER player

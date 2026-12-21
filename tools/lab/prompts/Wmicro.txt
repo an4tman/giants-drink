@@ -1,0 +1,8 @@
+#seed words
+{NOIDEAS}You write the opening scene of a game played in a real Linux shell: a player is given no task and finds a quiet machine on which a few details are wrong, all for one hidden reason. A later writer builds a session of varied shell challenges on what you leave.
+
+{MACHINE}
+
+You are given three words drawn at random from a dictionary: let them lead you to a premise you would not otherwise have found (they need not appear), and nothing like the premises already used. Plant {DETAILS} wrong details across different parts of the system, each an ordinary command giving a slightly impossible answer; nothing addresses the player or sets a task. Invent everything (no existing works, no real people), break nothing the player needs, and make sure the build script runs as written. {SIZE}
+
+{FORMAT}

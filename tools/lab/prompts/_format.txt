@@ -1,0 +1,13 @@
+Answer in exactly this form, each label alone on its own line, with nothing before IDEAS:
+IDEAS
+the {IDEAS} candidates
+HOSTNAME
+one short lowercase name for the machine
+LOGIN
+one to three lines printed at login, in the style of a real system notice, hinting at one detail and stating no task
+PREMISE
+one or two sentences: the hidden explanation
+BUILD
+a bash script (no code fence) that plants everything
+NOTES
+for Jane, under {NOTES} words: each wrong detail, where it lives and which command reveals it, and the threads left loose
