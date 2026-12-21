@@ -1,6 +1,117 @@
-//! Turns key presses into the bytes a terminal would send to the shell.
+//! Turns key presses into the bytes a terminal would send to the shell, and decides which
+//! paging keys and wheel notches scroll the game's own view of the output instead.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
+use vt100::{MouseProtocolEncoding, MouseProtocolMode};
+
+/// Lines (or arrow keys) for one notch of the mouse wheel.
+pub const WHEEL_LINES: usize = 3;
+
+/// The parts of the inner terminal's state that decide where scrolling input goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Modes {
+    /// A full-screen program (`less`, `man`, `vim`) is up: there is no scrollback to show.
+    pub alternate_screen: bool,
+    pub app_cursor: bool,
+    /// What mouse reporting the program has asked for, and how it wants it written.
+    pub mouse: MouseProtocolMode,
+    pub mouse_encoding: MouseProtocolEncoding,
+}
+
+impl Modes {
+    pub fn of(screen: &vt100::Screen) -> Self {
+        Self {
+            alternate_screen: screen.alternate_screen(),
+            app_cursor: screen.application_cursor(),
+            mouse: screen.mouse_protocol_mode(),
+            mouse_encoding: screen.mouse_protocol_encoding(),
+        }
+    }
+}
+
+/// Where a notch of the wheel goes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Wheel {
+    /// Move the game's view of the scrollback by this many lines; positive is further back.
+    View(isize),
+    /// Send these bytes to the program instead; `note` says what they are, for the recording.
+    Program { bytes: Vec<u8>, note: &'static str },
+}
+
+/// A paging key that moves the game's view of the scrollback instead of going to the shell:
+/// by how many lines, positive being further back. `rows` is the height of the screen.
+///
+/// Plain PageUp and PageDown scroll by half a screen while the shell is on its normal screen
+/// and belong to the program on the alternate screen. With Shift they always scroll. With
+/// Ctrl or Alt they always go to the shell.
+pub fn scroll_key(key: &KeyEvent, modes: Modes, rows: u16) -> Option<isize> {
+    let page = (rows / 2).max(1) as isize;
+    let by = match key.code {
+        KeyCode::PageUp => page,
+        KeyCode::PageDown => -page,
+        _ => return None,
+    };
+    let scrolls = if key.modifiers.is_empty() {
+        !modes.alternate_screen
+    } else {
+        key.modifiers == KeyModifiers::SHIFT
+    };
+    scrolls.then_some(by)
+}
+
+/// Where a mouse event goes, if it is a notch of the wheel (nothing else is acted on).
+///
+/// A program that has asked for mouse reports gets a real wheel report. Otherwise a program
+/// on the alternate screen gets arrow keys, as terminals do for `less` and `man`, and on the
+/// normal screen the wheel scrolls the game's view.
+pub fn wheel(event: &MouseEvent, modes: Modes) -> Option<Wheel> {
+    let up = match event.kind {
+        MouseEventKind::ScrollUp => true,
+        MouseEventKind::ScrollDown => false,
+        _ => return None,
+    };
+    // X10 mode (`Press`) reports the three buttons only, never the wheel.
+    let reports = matches!(
+        modes.mouse,
+        MouseProtocolMode::PressRelease | MouseProtocolMode::ButtonMotion | MouseProtocolMode::AnyMotion
+    );
+    Some(if reports {
+        Wheel::Program { bytes: wheel_report(event, up, modes.mouse_encoding), note: "wheel report to the program" }
+    } else if modes.alternate_screen {
+        let arrow = KeyEvent::new(if up { KeyCode::Up } else { KeyCode::Down }, KeyModifiers::NONE);
+        Wheel::Program { bytes: encode(&arrow, modes.app_cursor).repeat(WHEEL_LINES), note: "wheel as arrow keys" }
+    } else {
+        let lines = WHEEL_LINES as isize;
+        Wheel::View(if up { lines } else { -lines })
+    })
+}
+
+/// An xterm mouse report for one notch of the wheel at the event's cell.
+fn wheel_report(event: &MouseEvent, up: bool, encoding: MouseProtocolEncoding) -> Vec<u8> {
+    // Wheel up is button 64 and wheel down 65; Shift, Alt and Ctrl add 4, 8 and 16.
+    let button = if up { 64 } else { 65 }
+        + 4 * event.modifiers.contains(KeyModifiers::SHIFT) as u32
+        + 8 * event.modifiers.contains(KeyModifiers::ALT) as u32
+        + 16 * event.modifiers.contains(KeyModifiers::CONTROL) as u32;
+    let (x, y) = (event.column as u32 + 1, event.row as u32 + 1);
+    match encoding {
+        MouseProtocolEncoding::Sgr => format!("\x1b[<{button};{x};{y}M").into_bytes(),
+        // Each value is sent as 32 more than itself: in one byte, so cells past 223 cannot
+        // be told apart...
+        MouseProtocolEncoding::Default => {
+            let byte = |value: u32| (value + 32).min(255) as u8;
+            vec![0x1b, b'[', b'M', byte(button), byte(x), byte(y)]
+        }
+        // ...or as a UTF-8 character, which reaches cell 2015.
+        MouseProtocolEncoding::Utf8 => {
+            let mut out = String::from("\x1b[M");
+            for value in [button, x, y] {
+                out.push(char::from_u32((value + 32).min(0x7ff)).unwrap_or(' '));
+            }
+            out.into_bytes()
+        }
+    }
+}
 
 pub fn encode(key: &KeyEvent, app_cursor: bool) -> Vec<u8> {
     let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
@@ -145,6 +256,137 @@ mod tests {
         assert_eq!(encode(&key(KeyCode::Right, KeyModifiers::CONTROL), true), b"\x1b[1;5C");
         assert_eq!(encode(&key(KeyCode::Delete, KeyModifiers::NONE), false), b"\x1b[3~");
         assert_eq!(encode(&key(KeyCode::F(5), KeyModifiers::NONE), false), b"\x1b[15~");
+    }
+
+    const SHELL: Modes = Modes {
+        alternate_screen: false,
+        app_cursor: false,
+        mouse: MouseProtocolMode::None,
+        mouse_encoding: MouseProtocolEncoding::Default,
+    };
+    const PAGER: Modes = Modes { alternate_screen: true, ..SHELL };
+
+    fn notch(kind: MouseEventKind) -> MouseEvent {
+        MouseEvent { kind, column: 9, row: 4, modifiers: KeyModifiers::NONE }
+    }
+
+    #[test]
+    fn page_keys_scroll_the_view_at_the_shell() {
+        let (up, down) = (key(KeyCode::PageUp, KeyModifiers::NONE), key(KeyCode::PageDown, KeyModifiers::NONE));
+        assert_eq!(scroll_key(&up, SHELL, 24), Some(12));
+        assert_eq!(scroll_key(&down, SHELL, 24), Some(-12));
+        assert_eq!(scroll_key(&up, SHELL, 25), Some(12));
+        // A screen one row high still moves.
+        assert_eq!(scroll_key(&up, SHELL, 1), Some(1));
+        assert_eq!(scroll_key(&down, SHELL, 0), Some(-1));
+    }
+
+    #[test]
+    fn page_keys_belong_to_a_full_screen_program() {
+        assert_eq!(scroll_key(&key(KeyCode::PageUp, KeyModifiers::NONE), PAGER, 24), None);
+        assert_eq!(scroll_key(&key(KeyCode::PageDown, KeyModifiers::NONE), PAGER, 24), None);
+        // An application-cursor program on the normal screen does not change that.
+        let readline = Modes { app_cursor: true, ..SHELL };
+        assert_eq!(scroll_key(&key(KeyCode::PageUp, KeyModifiers::NONE), readline, 24), Some(12));
+    }
+
+    #[test]
+    fn shift_page_keys_always_scroll_and_other_modifiers_never_do() {
+        for modes in [SHELL, PAGER] {
+            assert_eq!(scroll_key(&key(KeyCode::PageUp, KeyModifiers::SHIFT), modes, 24), Some(12));
+            assert_eq!(scroll_key(&key(KeyCode::PageDown, KeyModifiers::SHIFT), modes, 24), Some(-12));
+            for held in [KeyModifiers::CONTROL, KeyModifiers::ALT, KeyModifiers::CONTROL | KeyModifiers::SHIFT] {
+                assert_eq!(scroll_key(&key(KeyCode::PageUp, held), modes, 24), None);
+                assert_eq!(scroll_key(&key(KeyCode::PageDown, held), modes, 24), None);
+            }
+        }
+    }
+
+    #[test]
+    fn no_other_key_scrolls() {
+        for code in [KeyCode::Up, KeyCode::Down, KeyCode::Home, KeyCode::End, KeyCode::Char('k'), KeyCode::Enter] {
+            for held in [KeyModifiers::NONE, KeyModifiers::SHIFT] {
+                assert_eq!(scroll_key(&key(code, held), SHELL, 24), None, "{code:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_wheel_scrolls_the_view_at_the_shell() {
+        assert_eq!(wheel(&notch(MouseEventKind::ScrollUp), SHELL), Some(Wheel::View(3)));
+        assert_eq!(wheel(&notch(MouseEventKind::ScrollDown), SHELL), Some(Wheel::View(-3)));
+        // Application-cursor mode alone (readline sets it while a line is edited) sends nothing.
+        let readline = Modes { app_cursor: true, ..SHELL };
+        assert_eq!(wheel(&notch(MouseEventKind::ScrollUp), readline), Some(Wheel::View(3)));
+    }
+
+    #[test]
+    fn the_wheel_is_arrow_keys_to_a_full_screen_program() {
+        let sent = |kind, modes| match wheel(&notch(kind), modes) {
+            Some(Wheel::Program { bytes, note }) => (bytes, note),
+            other => panic!("not sent to the program: {other:?}"),
+        };
+        assert_eq!(sent(MouseEventKind::ScrollUp, PAGER), (b"\x1b[A\x1b[A\x1b[A".to_vec(), "wheel as arrow keys"));
+        assert_eq!(sent(MouseEventKind::ScrollDown, PAGER).0, b"\x1b[B\x1b[B\x1b[B");
+        let app = Modes { app_cursor: true, ..PAGER };
+        assert_eq!(sent(MouseEventKind::ScrollUp, app).0, b"\x1bOA\x1bOA\x1bOA");
+        assert_eq!(sent(MouseEventKind::ScrollDown, app).0, b"\x1bOB\x1bOB\x1bOB");
+        // X10 mouse mode never carries the wheel, so the program still gets arrows.
+        let x10 = Modes { mouse: MouseProtocolMode::Press, ..PAGER };
+        assert_eq!(sent(MouseEventKind::ScrollUp, x10).0, b"\x1b[A\x1b[A\x1b[A");
+    }
+
+    #[test]
+    fn the_wheel_is_a_mouse_report_to_a_program_that_asked() {
+        let report = |kind, modes| match wheel(&notch(kind), modes) {
+            Some(Wheel::Program { bytes, note: "wheel report to the program" }) => bytes,
+            other => panic!("not a report: {other:?}"),
+        };
+        for mode in [MouseProtocolMode::PressRelease, MouseProtocolMode::ButtonMotion, MouseProtocolMode::AnyMotion] {
+            // On either screen: the cell is counted from one.
+            for alternate_screen in [true, false] {
+                let sgr = Modes { alternate_screen, mouse: mode, mouse_encoding: MouseProtocolEncoding::Sgr, ..SHELL };
+                assert_eq!(report(MouseEventKind::ScrollUp, sgr), b"\x1b[<64;10;5M");
+                assert_eq!(report(MouseEventKind::ScrollDown, sgr), b"\x1b[<65;10;5M");
+            }
+        }
+        let plain = Modes { mouse: MouseProtocolMode::PressRelease, ..PAGER };
+        assert_eq!(report(MouseEventKind::ScrollUp, plain), [0x1b, b'[', b'M', 96, 42, 37]);
+        assert_eq!(report(MouseEventKind::ScrollDown, plain), [0x1b, b'[', b'M', 97, 42, 37]);
+        let utf8 = Modes { mouse_encoding: MouseProtocolEncoding::Utf8, ..plain };
+        assert_eq!(report(MouseEventKind::ScrollUp, utf8), [0x1b, b'[', b'M', 96, 42, 37]);
+    }
+
+    #[test]
+    fn wheel_reports_carry_modifiers_and_far_cells() {
+        let far = MouseEvent { kind: MouseEventKind::ScrollDown, column: 299, row: 0, modifiers: KeyModifiers::CONTROL };
+        let modes = |mouse_encoding| Modes { mouse: MouseProtocolMode::AnyMotion, mouse_encoding, ..PAGER };
+        let bytes = |encoding| match wheel(&far, modes(encoding)) {
+            Some(Wheel::Program { bytes, .. }) => bytes,
+            other => panic!("not sent: {other:?}"),
+        };
+        assert_eq!(bytes(MouseProtocolEncoding::Sgr), b"\x1b[<81;300;1M");
+        // One byte cannot hold column 300; it stops at the last one it can.
+        assert_eq!(bytes(MouseProtocolEncoding::Default), [0x1b, b'[', b'M', 113, 255, 33]);
+        assert_eq!(bytes(MouseProtocolEncoding::Utf8), "\x1b[M\u{71}\u{14c}\u{21}".as_bytes());
+    }
+
+    #[test]
+    fn only_the_wheel_is_acted_on() {
+        use crossterm::event::MouseButton;
+        for kind in [
+            MouseEventKind::Down(MouseButton::Left),
+            MouseEventKind::Up(MouseButton::Left),
+            MouseEventKind::Drag(MouseButton::Left),
+            MouseEventKind::Moved,
+            MouseEventKind::ScrollLeft,
+            MouseEventKind::ScrollRight,
+        ] {
+            let reporting = Modes { mouse: MouseProtocolMode::AnyMotion, ..PAGER };
+            for modes in [SHELL, PAGER, reporting] {
+                assert_eq!(wheel(&notch(kind), modes), None, "{kind:?}");
+            }
+        }
     }
 
     #[test]

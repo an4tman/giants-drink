@@ -15,7 +15,10 @@ cargo run
 ```
 
 - `F12` quits. So does exiting the shell.
-- `Shift+PageUp` / `Shift+PageDown` scroll back.
+- The mouse wheel and `PageUp` / `PageDown` scroll back through the shell's output (so do
+  `Shift+PageUp` / `Shift+PageDown`); typing returns to the bottom. In a full-screen program such
+  as `less`, `man` or `vim` they go to the program instead.
+- The game takes the mouse for this, so selecting text with it (or pasting with the middle button) needs `Shift` held in most terminals.
 - `GIANTS_DRINK_NO_JANE=1` runs without the model (no API use).
 - `GIANTS_DRINK_DEMO=1` shows the avatar at once with a canned line, and offers a canned
   suggestion (`ls -a`) on the first empty prompt.
@@ -26,6 +29,12 @@ cargo run
   notice and a build script, and the game plants them in a blank machine (`giants-drink-world:blank`,
   or `GIANTS_DRINK_BLANK_IMAGE`) before the prompt appears. Past premises are kept in
   `premises.log` beside the runs so that they are not repeated.
+- `GIANTS_DRINK_BACKEND=claude` is a test backend: every model call goes through the local
+  `claude` command-line tool (Claude Code, on your own Claude sign-in) in place of the Anthropic
+  API, so the game can be played and tested without API credits. Jane's tools reach it through a
+  small MCP bridge (`giants-drink mcp-bridge`, started by `claude` itself; see `src/local.rs`).
+  Same prompts, same tools, same recordings; timings and token counts are not comparable with
+  the API's, and it draws on your plan's usage limits.
 - `GIANTS_DRINK_SCENE=stock` uses the hand-made scene in the default image instead; so does a run
   with no credentials or with Jane off. `GIANTS_DRINK_SCENE_EFFORT` (`low`, `medium`, `high`;
   default `low`) trades a longer start for a more worked-out scene.
@@ -47,7 +56,7 @@ cargo run
   `$XDG_DATA_HOME` if set; `GIANTS_DRINK_RUNS` picks another folder, `GIANTS_DRINK_NO_RECORD=1`
   turns it off): `meta.json` (model, prompt variant and full prompt, commit, terminal size,
   image), `screen.cast` (the shell output; `asciinema play screen.cast` replays it) and
-  `events.jsonl` (every key press, paste and resize, each observation sent to Jane, her replies
+  `events.jsonl` (every key press, wheel notch, paste and resize, each observation sent to Jane, her replies
   with latency and tokens, her tool calls and their results). **Recordings contain everything
   typed, including anything secret you type or paste. They stay on this machine; nothing
   uploads them.**
@@ -57,8 +66,8 @@ cargo run
 | File | Role |
 |---|---|
 | `src/shell.rs` | Starts the player's container (no network) on a pseudo-terminal |
-| `src/term.rs` | Paints the `vt100` emulator's grid into the Ratatui frame |
-| `src/keys.rs` | Encodes key presses as terminal bytes |
+| `src/term.rs` | Paints the `vt100` emulator's grid into the Ratatui frame, and the note shown while scrolled back |
+| `src/keys.rs` | Encodes key presses as terminal bytes; decides where paging keys and the wheel go |
 | `src/sprite.rs` | Jane's avatar: pixel compositing, movement, growth and speech bubble, drawn over the terminal |
 | `src/sprites.rs` | Reads the sprite file |
 | `assets/jane.sprites` | Her forms, faces and growth order, as editable text |

@@ -329,7 +329,7 @@ pub async fn write_scene(record: &Recorder, pace: Pace) -> Option<Scene> {
     if std::env::var("GIANTS_DRINK_SCENE").as_deref() == Ok("stock") {
         return None;
     }
-    let client = Client::from_env().ok()?;
+    let backend = Backend::from_env().ok()?;
     let used = std::fs::read_to_string(premises_file()).unwrap_or_default();
     let used: Vec<&str> = used.lines().rev().take(20).collect();
     let used = if used.is_empty() { "none yet".to_string() } else { format!("\n- {}", used.join("\n- ")) };
@@ -350,46 +350,25 @@ pub async fn write_scene(record: &Recorder, pace: Pace) -> Option<Scene> {
     // The limit covers thinking as well as the answer. It is a ceiling, not a target: 64,000
     // is far more than a scene needs, so nothing is cut short. A reply that long has to be
     // streamed; the SDK refuses to wait for it in one piece.
-    let params = MessageCreateParams::new(design_model(), vec![BetaMessageParam::user(ask.clone())], 64000)
-        .system(scene_writer(pace))
-        .output_config(BetaOutputConfig::new().effort(effort))
-        .add_beta("server-side-fallback-2026-07-01")
-        .fallbacks(BetaFallbacksParam::Default);
     let sent = Instant::now();
-    let call = async {
-        let mut stream = client.beta().messages().create_stream(&params).accumulate().await.map_err(|e| e.to_string())?;
-        while stream.try_next().await.map_err(|e| e.to_string())?.is_some() {}
-        stream.final_message().await.map_err(|e| e.to_string())
-    };
     let limit = Duration::from_secs(if pace == Pace::Waiting { 150 } else { 900 });
-    let reply = match tokio::time::timeout(limit, call).await {
-        Ok(Ok(reply)) => reply,
-        Ok(Err(error)) => {
+    let reply = match complete(&backend, &scene_writer(pace), &ask, effort, 64000, limit).await {
+        Ok(reply) => reply,
+        Err(error) => {
             record.event("error", json!({ "message": format!("scene call failed: {error}") }));
             return None;
         }
-        Err(_) => {
-            record.event("error", json!({ "message": "scene call timed out" }));
-            return None;
-        }
     };
-    let answer: String = reply
-        .content
-        .iter()
-        .filter_map(|block| match block {
-            BetaContentBlock::Text(text) => Some(text.text.as_str()),
-            _ => None,
-        })
-        .collect();
+    let answer = reply.text;
     let scene = parse_scene(&answer);
     record.event(
         "scene",
         json!({
             "pace": if pace == Pace::Waiting { "waiting" } else { "ahead" },
             "latency": (sent.elapsed().as_secs_f64() * 1000.0).round() / 1000.0,
-            "model": format!("{:?}", reply.model),
-            "output_tokens": reply.usage.output_tokens,
-            "stop_reason": reply.stop_reason.as_ref().map(|r| format!("{r:?}")),
+            "model": reply.model,
+            "output_tokens": reply.output_tokens,
+            "stop_reason": reply.stop_reason,
             "asked": ask,
             "answer": answer,
             "parsed": scene.is_some(),
@@ -615,7 +594,7 @@ pub fn design_model() -> String {
 }
 
 /// One slow, careful call that plans a challenge from Jane's brief.
-async fn design(client: &Client, record: &Recorder, brief: Design) -> Result<String, String> {
+async fn design(backend: &Backend, record: &Recorder, brief: Design) -> Result<String, String> {
     let ask = format!(
         "The player:\n{}\n\nThe machine as it stands:\n{}\n\nThe angle for this one: {}.",
         brief.player,
@@ -626,34 +605,19 @@ async fn design(client: &Client, record: &Recorder, brief: Design) -> Result<Str
         Some(notes) => format!("The scene this machine was given at the start of the run. {notes}\n\n{ask}"),
         None => ask,
     };
-    let params = MessageCreateParams::new(design_model(), vec![BetaMessageParam::user(ask.clone())], 6000)
-        .system(DESIGNER)
-        .output_config(BetaOutputConfig::new().effort(BetaEffortLevel::High))
-        .add_beta("server-side-fallback-2026-07-01")
-        .fallbacks(BetaFallbacksParam::Default);
     let sent = Instant::now();
-    let call = client.beta().messages().create(&params);
-    let reply = match tokio::time::timeout(Duration::from_secs(120), call).await {
-        Err(_) => return Err("The design took more than two minutes and was abandoned. Design it yourself this time.".into()),
-        Ok(Err(error)) => return Err(format!("The design call failed: {error}. Design it yourself this time.")),
-        Ok(Ok(reply)) => reply,
+    let reply = match complete(backend, DESIGNER, &ask, BetaEffortLevel::High, 20000, Duration::from_secs(180)).await {
+        Ok(reply) => reply,
+        Err(error) => return Err(format!("The design call failed: {error}. Design it yourself this time.")),
     };
-    let text: String = reply
-        .content
-        .iter()
-        .filter_map(|block| match block {
-            BetaContentBlock::Text(text) => Some(text.text.as_str()),
-            _ => None,
-        })
-        .collect();
+    let text = reply.text;
     record.event(
         "design",
         json!({
             "latency": (sent.elapsed().as_secs_f64() * 1000.0).round() / 1000.0,
-            "model": format!("{:?}", reply.model),
-            "input_tokens": reply.usage.input_tokens,
-            "output_tokens": reply.usage.output_tokens,
-            "stop_reason": reply.stop_reason.as_ref().map(|r| format!("{r:?}")),
+            "model": reply.model,
+            "output_tokens": reply.output_tokens,
+            "stop_reason": reply.stop_reason,
             "asked": ask,
         }),
     );
@@ -696,24 +660,27 @@ async fn world_exec(container: &str, command: &str) -> Result<String, String> {
 }
 
 /// Runs one tool call. `Ok` is the result text, `Err` an error for the model.
-async fn tool_output(ctx: &Ctx, call: &BetaToolUseBlock) -> Result<String, String> {
-    let Ctx { client, container, tx, record, .. } = ctx;
+async fn tool_output(ctx: &Ctx, name: &str, input: &serde_json::Value) -> Result<String, String> {
+    fn parse<T: serde::de::DeserializeOwned>(input: &serde_json::Value) -> Result<T, String> {
+        serde_json::from_value(input.clone()).map_err(|e| e.to_string())
+    }
+    let Ctx { backend, container, tx, record, .. } = ctx;
     let container = container.as_str();
-    match call.name.as_str() {
+    match name {
         "world_exec" => {
-            let input = call.parse_input::<WorldExec>().map_err(|e| e.to_string())?;
+            let input: WorldExec = parse(input)?;
             log(&format!("  world_exec: {}", input.command));
             world_exec(container, &input.command).await
         }
         "say" => {
-            let input = call.parse_input::<Say>().map_err(|e| e.to_string())?;
+            let input: Say = parse(input)?;
             log(&format!("  say [{:?}]: {}", input.mood, input.text));
             record.event("say", json!({ "text": input.text, "mood": format!("{:?}", input.mood).to_lowercase() }));
             let _ = tx.send(AppEvent::JaneSay { text: input.text, mood: input.mood });
             Ok("shown".into())
         }
         "suggest" => {
-            let input = call.parse_input::<Suggest>().map_err(|e| e.to_string())?;
+            let input: Suggest = parse(input)?;
             let command = input.command.trim().to_string();
             if command.is_empty() || command.chars().any(char::is_control) {
                 return Err("The command must be one non-empty line with no control characters.".into());
@@ -730,16 +697,16 @@ async fn tool_output(ctx: &Ctx, call: &BetaToolUseBlock) -> Result<String, Strin
             }
         }
         "design" => {
-            let input = call.parse_input::<Design>().map_err(|e| e.to_string())?;
+            let input: Design = parse(input)?;
             if ctx.designing.swap(true, std::sync::atomic::Ordering::SeqCst) {
                 return Ok("A design is already being worked out. It will reach you as its own message when it is ready; carry on until then.".into());
             }
             log("  design (started)");
             let _ = tx.send(AppEvent::JaneDeep(true));
-            let (client, record, tx, designs, designing) =
-                (client.clone(), record.clone(), tx.clone(), ctx.designs.clone(), ctx.designing.clone());
+            let (backend, record, tx, designs, designing) =
+                (backend.clone(), record.clone(), tx.clone(), ctx.designs.clone(), ctx.designing.clone());
             tokio::spawn(async move {
-                let result = design(&client, &record, input).await;
+                let result = design(&backend, &record, input).await;
                 let _ = tx.send(AppEvent::JaneDeep(false));
                 designing.store(false, std::sync::atomic::Ordering::SeqCst);
                 let _ = designs.send(result);
@@ -750,27 +717,31 @@ async fn tool_output(ctx: &Ctx, call: &BetaToolUseBlock) -> Result<String, Strin
     }
 }
 
-async fn run_tool(ctx: &Ctx, call: &BetaToolUseBlock) -> BetaToolResultBlockParam {
-    let record = &ctx.record;
+/// Runs a tool by name and records the call. Returns the result text and whether it is an error.
+async fn run_named_tool(ctx: &Ctx, name: &str, input: &serde_json::Value) -> (String, bool) {
     let started = Instant::now();
-    let output = tool_output(ctx, call).await;
-    let (result, is_error) = match &output {
-        Ok(text) => (text.as_str(), false),
-        Err(text) => (text.as_str(), true),
+    let (result, is_error) = match tool_output(ctx, name, input).await {
+        Ok(text) => (text, false),
+        Err(text) => (text, true),
     };
-    record.event(
+    ctx.record.event(
         "tool_call",
         json!({
-            "name": call.name,
-            "input": call.input,
+            "name": name,
+            "input": input,
             "result": result,
             "is_error": is_error,
             "seconds": (started.elapsed().as_secs_f64() * 1000.0).round() / 1000.0,
         }),
     );
-    match output {
-        Ok(text) => call.result(text),
-        Err(text) => call.error_result(text),
+    (result, is_error)
+}
+
+async fn run_tool(ctx: &Ctx, call: &BetaToolUseBlock) -> BetaToolResultBlockParam {
+    let input = serde_json::to_value(&call.input).unwrap_or_default();
+    match run_named_tool(ctx, &call.name, &input).await {
+        (text, false) => call.result(text),
+        (text, true) => call.error_result(text),
     }
 }
 
@@ -813,10 +784,90 @@ pub fn describe(observation: &Observation) -> String {
 }
 
 /// One of Jane's turns: send the observation, run her tool calls until she is done.
-/// What a turn needs to reach: the API, the machine, the screen, the recording, and the way
+/// Where the model is reached.
+#[derive(Clone)]
+pub enum Backend {
+    /// The Anthropic API: the real thing.
+    Api(Client),
+    /// The local `claude` command-line tool, for testing without API credits.
+    Local,
+}
+
+impl Backend {
+    pub fn from_env() -> Result<Self, String> {
+        if crate::local::enabled() {
+            return Ok(Backend::Local);
+        }
+        Client::from_env().map(Backend::Api).map_err(|error| error.to_string())
+    }
+}
+
+/// One finished answer to a single question.
+struct Answer {
+    text: String,
+    model: String,
+    output_tokens: u64,
+    stop_reason: String,
+}
+
+fn effort_name(effort: &BetaEffortLevel) -> &'static str {
+    match effort {
+        BetaEffortLevel::Low => "low",
+        BetaEffortLevel::Medium => "medium",
+        _ => "high",
+    }
+}
+
+/// One question, one answer, on either backend. The API reply is streamed, so that a long
+/// one is not cut off by the limit on unstreamed replies.
+async fn complete(
+    backend: &Backend,
+    system: &str,
+    ask: &str,
+    effort: BetaEffortLevel,
+    max_tokens: i64,
+    limit: Duration,
+) -> Result<Answer, String> {
+    match backend {
+        Backend::Local => {
+            let reply = crate::local::complete(system, ask, &design_model(), effort_name(&effort), limit).await?;
+            Ok(Answer { text: reply.text, model: reply.model, output_tokens: reply.output_tokens, stop_reason: reply.stop_reason })
+        }
+        Backend::Api(client) => {
+            let params = MessageCreateParams::new(design_model(), vec![BetaMessageParam::user(ask.to_string())], max_tokens)
+                .system(system.to_string())
+                .output_config(BetaOutputConfig::new().effort(effort))
+                .add_beta("server-side-fallback-2026-07-01")
+                .fallbacks(BetaFallbacksParam::Default);
+            let call = async {
+                let mut stream = client.beta().messages().create_stream(&params).accumulate().await.map_err(|e| e.to_string())?;
+                while stream.try_next().await.map_err(|e| e.to_string())?.is_some() {}
+                stream.final_message().await.map_err(|e| e.to_string())
+            };
+            let reply = tokio::time::timeout(limit, call).await.map_err(|_| "timed out".to_string())??;
+            let text = reply
+                .content
+                .iter()
+                .filter_map(|block| match block {
+                    BetaContentBlock::Text(text) => Some(text.text.as_str()),
+                    _ => None,
+                })
+                .collect();
+            Ok(Answer {
+                text,
+                model: format!("{:?}", reply.model),
+                output_tokens: reply.usage.output_tokens as u64,
+                stop_reason: reply.stop_reason.as_ref().map(|r| format!("{r:?}")).unwrap_or_default(),
+            })
+        }
+    }
+}
+
+/// What a turn needs to reach: the model, the machine, the screen, the recording, and the way
 /// a finished design comes back.
+#[derive(Clone)]
 struct Ctx {
-    client: Client,
+    backend: Backend,
     container: String,
     tx: UnboundedSender<AppEvent>,
     record: Recorder,
@@ -825,7 +876,8 @@ struct Ctx {
 }
 
 async fn turn(ctx: &Ctx, mut params: MessageCreateParams) -> anyhow::Result<MessageCreateParams> {
-    let Ctx { client, record, .. } = ctx;
+    let Ctx { backend, record, .. } = ctx;
+    let Backend::Api(client) = backend else { anyhow::bail!("not the API backend") };
     for _ in 0..8 {
         let sent = Instant::now();
         let mut reply = client.beta().messages().create(&params).await?;
@@ -885,8 +937,8 @@ pub async fn run(
     record: Recorder,
     scene: Option<Scene>,
 ) {
-    let client = match Client::from_env() {
-        Ok(client) => client,
+    let backend = match Backend::from_env() {
+        Ok(backend) => backend,
         Err(error) => {
             log(&format!("no credentials: {error}"));
             record.event("error", json!({ "message": format!("no credentials: {error}") }));
@@ -895,42 +947,53 @@ pub async fn run(
     };
     let model = model();
     let variant = prompt_variant();
-    log(&format!("jane awake on {model}, prompt: {variant}"));
-
-    let mut params = MessageCreateParams::new(model, Vec::<BetaMessageParam>::new(), 4096)
-        .system(system_prompt(scene.as_ref()))
-        .add_tool(BetaTool::for_type::<WorldExec>("world_exec").description(
-            "Run a bash command as root inside the player's machine and get its output. \
-             The player does not see it run.",
-        ))
-        .add_tool(BetaTool::for_type::<Say>("say").description(
-            "Show one short line in a speech bubble beside your avatar on the player's screen. \
-             The first call makes the avatar appear.",
-        ))
-        .add_tool(BetaTool::for_type::<Suggest>("suggest").description(
-            "Offer one command as faint ghost text on the player's empty command line, with a Tab key \
-             beside it, and show your comment in the bubble at the same moment. Tab types it in (without \
-             running it); any other key dismisses it. A new suggestion replaces the last. The top rung of the hint ladder.",
-        ))
-        .add_tool(BetaTool::for_type::<Design>("design").description(
-            "Have a challenge designed with more thought than you can spare between commands. Give \
-             what you have seen of the player and the state of the machine; it decides what comes next and gives back an idea, build commands, \
-             ways through and hints. It works in the background: this returns at once and the design arrives about a minute later as \
-             its own message. Call it ahead of need.",
-        ))
-        .output_config(BetaOutputConfig::new().effort(BetaEffortLevel::Low))
-        .cache_control(BetaCacheControl::ephemeral())
-        .add_beta("server-side-fallback-2026-07-01")
-        .fallbacks(BetaFallbacksParam::Default);
+    let which = if matches!(backend, Backend::Local) { "the local claude tool" } else { "the API" };
+    log(&format!("jane awake on {model} through {which}, prompt: {variant}"));
+    record.event("backend", json!({ "backend": which }));
 
     let (designs, mut designs_ready) = tokio::sync::mpsc::unbounded_channel();
     let ctx = Ctx {
-        client,
+        backend,
         container,
         tx,
         record,
         designs,
         designing: Default::default(),
+    };
+    let mut brain = match &ctx.backend {
+        Backend::Api(_) => {
+            let mut params = MessageCreateParams::new(model, Vec::<BetaMessageParam>::new(), 4096)
+                .system(system_prompt(scene.as_ref()))
+                .output_config(BetaOutputConfig::new().effort(BetaEffortLevel::Low))
+                .cache_control(BetaCacheControl::ephemeral())
+                .add_beta("server-side-fallback-2026-07-01")
+                .fallbacks(BetaFallbacksParam::Default);
+            params = params
+                .add_tool(BetaTool::for_type::<WorldExec>("world_exec").description(WORLD_EXEC))
+                .add_tool(BetaTool::for_type::<Say>("say").description(SAY))
+                .add_tool(BetaTool::for_type::<Suggest>("suggest").description(SUGGEST))
+                .add_tool(BetaTool::for_type::<Design>("design").description(DESIGN));
+            Brain::Api(Box::new(params))
+        }
+        Backend::Local => {
+            // `claude` reaches her tools through the bridge, which calls back here.
+            let socket = crate::local::socket_path();
+            let tools = ctx.clone();
+            tokio::spawn(crate::local::serve_tools(socket.clone(), move |name, input| {
+                let ctx = tools.clone();
+                async move { run_named_tool(&ctx, &name, &input).await }
+            }));
+            let names: Vec<&str> = tool_specs().iter().map(|tool| tool.name).collect();
+            match crate::local::Session::start(&system_prompt(scene.as_ref()), &model, "low", &socket, &names) {
+                Ok(session) => Brain::Local(Box::new(session)),
+                Err(error) => {
+                    log(&format!("local backend: {error}"));
+                    ctx.record.event("error", json!({ "message": format!("local backend: {error}") }));
+                    let _ = ctx.tx.send(AppEvent::JaneUnreachable(unreachable(&error)));
+                    return;
+                }
+            }
+        }
     };
     let (tx, record) = (&ctx.tx, &ctx.record);
     let mut said_unreachable: Option<Instant> = None;
@@ -966,9 +1029,8 @@ pub async fn run(
             }
         };
         let _ = tx.send(AppEvent::JaneThinking(true));
-        let attempt = params.clone().add_message(BetaMessageParam::user(text));
-        match turn(&ctx, attempt).await {
-            Ok(next) => params = next,
+        match brain.think(&ctx, text).await {
+            Ok(()) => {}
             // A failed turn is dropped whole, so the history stays valid for the next one.
             Err(error) => {
                 log(&format!("turn failed: {error:#}"));
@@ -984,6 +1046,68 @@ pub async fn run(
     }
 }
 
+/// The conversation with the model, kept in whichever form the backend needs.
+enum Brain {
+    /// The whole history, sent again each turn.
+    Api(Box<MessageCreateParams>),
+    /// A running `claude` process that keeps the history itself.
+    Local(Box<crate::local::Session>),
+}
+
+impl Brain {
+    /// One turn: Jane is told `text` and acts on it through her tools.
+    async fn think(&mut self, ctx: &Ctx, text: String) -> anyhow::Result<()> {
+        match self {
+            Brain::Api(params) => {
+                // A failed turn is dropped whole, so the history stays valid for the next one.
+                let attempt = (**params).clone().add_message(BetaMessageParam::user(text));
+                **params = turn(ctx, attempt).await?;
+            }
+            Brain::Local(session) => {
+                let sent = Instant::now();
+                let reply = session.turn(&text).await.map_err(anyhow::Error::msg)?;
+                ctx.record.event(
+                    "reply",
+                    json!({
+                        "latency": (sent.elapsed().as_secs_f64() * 1000.0).round() / 1000.0,
+                        "model": reply.model,
+                        "output_tokens": reply.output_tokens,
+                        "stop_reason": reply.stop_reason,
+                        "tool_calls": reply.tool_calls,
+                    }),
+                );
+            }
+        }
+        Ok(())
+    }
+}
+
+const WORLD_EXEC: &str = "Run a bash command as root inside the player's machine and get its output. \
+             The player does not see it run.";
+const SAY: &str = "Show one short line in a speech bubble beside your avatar on the player's screen. \
+             The first call makes the avatar appear.";
+const SUGGEST: &str = "Offer one command as faint ghost text on the player's empty command line, with a Tab key \
+             beside it, and show your comment in the bubble at the same moment. Tab types it in (without \
+             running it); any other key dismisses it. A new suggestion replaces the last. The top rung of the hint ladder.";
+const DESIGN: &str = "Have a challenge designed with more thought than you can spare between commands. Give \
+             what you have seen of the player and the state of the machine; it decides what comes next and gives back an idea, build commands, \
+             ways through and hints. It works in the background: this returns at once and the design arrives about a minute later as \
+             its own message. Call it ahead of need.";
+
+/// Jane's tools as the bridge describes them to `claude`: the same names, descriptions and
+/// input shapes as the API is given.
+pub fn tool_specs() -> Vec<crate::local::ToolSpec> {
+    fn schema<T: JsonSchema>() -> serde_json::Value {
+        serde_json::to_value(schemars::schema_for!(T)).unwrap_or_default()
+    }
+    vec![
+        crate::local::ToolSpec { name: "world_exec", description: WORLD_EXEC, schema: schema::<WorldExec>() },
+        crate::local::ToolSpec { name: "say", description: SAY, schema: schema::<Say>() },
+        crate::local::ToolSpec { name: "suggest", description: SUGGEST, schema: schema::<Suggest>() },
+        crate::local::ToolSpec { name: "design", description: DESIGN, schema: schema::<Design>() },
+    ]
+}
+
 /// One plain line for the player when a call to the model fails.
 pub fn unreachable(error: &str) -> String {
     let lower = error.to_lowercase();
@@ -993,6 +1117,10 @@ pub fn unreachable(error: &str) -> String {
         "the sign-in has expired (run `ant auth login`)".to_string()
     } else if lower.contains("429") || lower.contains("rate limit") {
         "the API is rate-limiting requests".to_string()
+    } else if lower.contains("could not start") {
+        "the `claude` command was not found".to_string()
+    } else if lower.contains("usage limit") || lower.contains("limit reached") {
+        "the Claude plan's usage limit has been reached".to_string()
     } else if lower.contains("overloaded") || lower.contains("529") {
         "the API is overloaded".to_string()
     } else {

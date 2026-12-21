@@ -5,6 +5,7 @@ mod gallery;
 mod ghost;
 mod jane;
 mod keys;
+mod local;
 mod record;
 mod shell;
 mod sprite;
@@ -19,8 +20,8 @@ use std::{
 use anyhow::Result;
 use crossterm::{
     event::{
-        DisableBracketedPaste, EnableBracketedPaste, Event, EventStream, KeyCode, KeyEventKind,
-        KeyModifiers,
+        DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture, Event,
+        EventStream, KeyCode, KeyEventKind, MouseEventKind,
     },
     execute,
 };
@@ -118,6 +119,11 @@ async fn main() -> Result<()> {
     let jane_enabled = std::env::var_os("GIANTS_DRINK_NO_JANE").is_none();
     let demo = std::env::var_os("GIANTS_DRINK_DEMO").is_some();
 
+    // Started by `claude` when the local test backend is in use: serve Jane's tools to it.
+    if std::env::args().nth(1).as_deref() == Some("mcp-bridge") {
+        let socket = std::env::args().nth(2).unwrap_or_default();
+        return Ok(local::bridge(&socket, &jane::tool_specs())?);
+    }
     if std::env::args().nth(1).as_deref() == Some("gallery") {
         sprites::load()?; // Report a broken sprite file before the screen is taken over.
         let mut terminal = ratatui::init();
@@ -129,9 +135,11 @@ async fn main() -> Result<()> {
     let (sprites, _) = sprites::load()?;
     let record = start_recording(&image, jane_enabled);
     let mut terminal = ratatui::init();
-    execute!(std::io::stdout(), EnableBracketedPaste)?;
-    let result = run(&mut terminal, &image, jane_enabled, demo, sprites, &record).await;
-    let _ = execute!(std::io::stdout(), DisableBracketedPaste);
+    let result = match capture_input() {
+        Ok(()) => run(&mut terminal, &image, jane_enabled, demo, sprites, &record).await,
+        Err(error) => Err(error.into()),
+    };
+    release_input();
     ratatui::restore();
 
     let reason = match &result {
@@ -154,6 +162,30 @@ async fn main() -> Result<()> {
         Ok(_) => Ok(()),
         Err(error) => Err(error),
     }
+}
+
+/// Takes the mouse (for the wheel) and bracketed paste from the player's terminal. A panic
+/// gives them back too, before `ratatui::init`'s hook restores the screen and the message
+/// prints; so this goes after `ratatui::init`.
+fn capture_input() -> std::io::Result<()> {
+    let restore = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        release_input();
+        restore(info);
+    }));
+    execute!(std::io::stdout(), EnableBracketedPaste, EnableMouseCapture)
+}
+
+/// Gives the mouse and bracketed paste back. Harmless when they were never taken, or twice.
+fn release_input() {
+    let _ = execute!(std::io::stdout(), DisableMouseCapture, DisableBracketedPaste);
+}
+
+/// Moves the view of the scrollback by `by` lines, positive being further back. The emulator
+/// keeps it between the bottom and the oldest line it still has.
+fn scroll_view(parser: &mut vt100::Parser<digest::Marks>, by: isize) {
+    let at = parser.screen().scrollback();
+    parser.screen_mut().set_scrollback(at.saturating_add_signed(by));
 }
 
 /// Sends Jane what the screen shows now, with the digest, and records it.
@@ -375,12 +407,20 @@ async fn run(
         tokio::select! {
             Some(Ok(event)) = events.next() => match event {
                 Event::Key(key) if key.kind != KeyEventKind::Release => {
-                    last_input = Instant::now();
-                    stall_fired = false;
                     if key.code == KeyCode::F(12) {
                         record.event("key", json!({ "name": "F12", "bytes": "", "note": "quit" }));
                         return Ok(End::Quit);
                     }
+                    // Paging through the scrollback is reading, not typing: it reaches neither
+                    // the shell nor the digest, leaves a suggestion where it is and does not
+                    // put off a stall.
+                    if let Some(by) = keys::scroll_key(&key, keys::Modes::of(parser.screen()), area.height) {
+                        record.event("key", json!({ "name": keys::name(&key), "bytes": "", "note": "scrollback" }));
+                        scroll_view(&mut parser, by);
+                        continue;
+                    }
+                    last_input = Instant::now();
+                    stall_fired = false;
                     // A suggestion on the line: Tab takes it; any other key sends it away.
                     if let Some(offer) = suggestion.take() {
                         if offer.visible && key.code == KeyCode::Tab && key.modifiers.is_empty() {
@@ -416,42 +456,48 @@ async fn run(
                             suggestion = Some(offer); // still waiting for an empty line
                         }
                     }
-                    let shift = key.modifiers.contains(KeyModifiers::SHIFT);
-                    let page = (area.height / 2).max(1) as usize;
-                    match key.code {
-                        KeyCode::PageUp if shift => {
-                            record.event("key", json!({ "name": keys::name(&key), "bytes": "", "note": "scrollback" }));
-                            let at = parser.screen().scrollback();
-                            parser.screen_mut().set_scrollback(at + page);
+                    // Any key for the shell brings the view back to the bottom.
+                    parser.screen_mut().set_scrollback(0);
+                    let bytes = keys::encode(&key, parser.screen().application_cursor());
+                    record.event(
+                        "key",
+                        json!({ "name": keys::name(&key), "bytes": String::from_utf8_lossy(&bytes) }),
+                    );
+                    let kind = digest::classify(&key);
+                    let line = Prompt::new(&parser, &tracker, awaiting_quiet.is_none());
+                    let (ready, empty) = (line.ready(), line.empty());
+                    tracker.on_key(kind, ready, empty, Instant::now());
+                    if !bytes.is_empty() {
+                        shell.write(&bytes);
+                    }
+                    if key.code == KeyCode::Enter {
+                        awaiting_quiet.get_or_insert(false);
+                        last_activity = Instant::now();
+                    }
+                }
+                // The wheel reads back through the output, or goes to a full-screen program.
+                // Like the paging keys it is not typing. No other mouse event is acted on.
+                Event::Mouse(mouse) => {
+                    let Some(wheel) = keys::wheel(&mouse, keys::Modes::of(parser.screen())) else { continue };
+                    let name = if mouse.kind == MouseEventKind::ScrollUp { "WheelUp" } else { "WheelDown" };
+                    match wheel {
+                        keys::Wheel::View(by) => {
+                            record.event("wheel", json!({ "name": name, "bytes": "", "note": "scrollback" }));
+                            scroll_view(&mut parser, by);
                         }
-                        KeyCode::PageDown if shift => {
-                            record.event("key", json!({ "name": keys::name(&key), "bytes": "", "note": "scrollback" }));
-                            let at = parser.screen().scrollback();
-                            parser.screen_mut().set_scrollback(at.saturating_sub(page));
-                        }
-                        _ => {
-                            parser.screen_mut().set_scrollback(0);
-                            let bytes = keys::encode(&key, parser.screen().application_cursor());
+                        keys::Wheel::Program { bytes, note } => {
                             record.event(
-                                "key",
-                                json!({ "name": keys::name(&key), "bytes": String::from_utf8_lossy(&bytes) }),
+                                "wheel",
+                                json!({ "name": name, "bytes": String::from_utf8_lossy(&bytes), "note": note }),
                             );
-                            let kind = digest::classify(&key);
-                            let line = Prompt::new(&parser, &tracker, awaiting_quiet.is_none());
-                            let (ready, empty) = (line.ready(), line.empty());
-                            tracker.on_key(kind, ready, empty, Instant::now());
-                            if !bytes.is_empty() {
-                                shell.write(&bytes);
-                            }
-                            if key.code == KeyCode::Enter {
-                                awaiting_quiet.get_or_insert(false);
-                                last_activity = Instant::now();
-                            }
+                            parser.screen_mut().set_scrollback(0);
+                            shell.write(&bytes);
                         }
                     }
                 }
                 Event::Paste(text) => {
                     record.event("paste", json!({ "text": text }));
+                    parser.screen_mut().set_scrollback(0);
                     if let Some(offer) = suggestion.take_if(|offer| offer.visible) {
                         record.event("suggestion", json!({ "action": "dismissed", "command": offer.command, "key": "paste" }));
                         suggestion_news = Some(format!("`{}` was dismissed: they pasted something instead.", offer.command));
@@ -527,6 +573,10 @@ async fn run(
                 }
             },
             _ = tick.tick() => {
+                // Jane is shown the live screen, and the command line is read from it, wherever
+                // the player has scrolled to: reading back up the output does not hide a stall.
+                let back = parser.screen().scrollback();
+                parser.screen_mut().set_scrollback(0);
                 if let Some(session_start) = awaiting_quiet {
                     if last_activity.elapsed() > Duration::from_millis(700) {
                         awaiting_quiet = None;
@@ -555,6 +605,7 @@ async fn run(
                         }
                     }
                 }
+                parser.screen_mut().set_scrollback(back);
                 if let Some(offer) = suggestion.as_mut() {
                     let line = Prompt::new(&parser, &tracker, awaiting_quiet.is_none());
                     offer.visible = line.ready() && line.empty();
@@ -585,11 +636,17 @@ async fn run(
                     .filter(|offer| offer.visible)
                     .and_then(|offer| ghost::place(area, (cursor_row, cursor_col), &offer.command));
                 let screen = parser.screen();
+                // Scrolled back, the player's line sits that many rows lower in the view, or is
+                // off the bottom of it. (A suggestion is never visible then, so the ghost is not
+                // drawn; see `Prompt::ready`.)
+                let cursor_shown = (cursor_row as usize + back < area.height as usize).then(|| cursor_row + back as u16);
+                let scrolled_note = term::scrolled_place(area, back);
                 let occupied = |column: u16, row: u16| {
                     screen.cell(row, column).is_some_and(|cell| cell.has_contents())
                         || ghost_at.is_some_and(|at| row == at.row && column >= at.x && column < at.x + at.width)
+                        || scrolled_note.is_some_and(|note| note.contains((column, row).into()))
                 };
-                avatar.update(area, cursor_row, &occupied);
+                avatar.update(area, cursor_shown.unwrap_or(area.height.saturating_sub(1)), &occupied);
                 terminal.draw(|frame| {
                     let screen = parser.screen();
                     term::draw(screen, frame.buffer_mut(), area);
@@ -607,8 +664,9 @@ async fn run(
                             frame.buffer_mut().set_stringn(0, 0, &text, area.width as usize, style);
                         }
                     }
-                    if !screen.hide_cursor() && screen.scrollback() == 0 {
-                        frame.set_cursor_position((cursor_col, cursor_row));
+                    term::draw_scrolled(frame.buffer_mut(), area, back);
+                    if let Some(row) = cursor_shown.filter(|_| !screen.hide_cursor()) {
+                        frame.set_cursor_position((cursor_col, row));
                     }
                 })?;
             }
