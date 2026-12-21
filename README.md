@@ -29,6 +29,9 @@ cargo run
   notice and a build script, and the game plants them in a blank machine (`giants-drink-world:blank`,
   or `GIANTS_DRINK_BLANK_IMAGE`) before the prompt appears. Past premises are kept in
   `premises.log` beside the runs so that they are not repeated.
+- `cargo run -- loading` previews the loading screen without a model call (`b` marks the scene as
+  written, `r` starts again with another order of lines, any other key leaves). Its lines are the
+  `WORK` list in `src/loading.rs`.
 - `GIANTS_DRINK_BACKEND=claude` is a test backend: every model call goes through the local
   `claude` command-line tool (Claude Code, on your own Claude sign-in) in place of the Anthropic
   API, so the game can be played and tested without API credits. Jane's tools reach it through a

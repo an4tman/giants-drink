@@ -5,6 +5,7 @@ mod gallery;
 mod ghost;
 mod jane;
 mod keys;
+mod loading;
 mod local;
 mod record;
 mod shell;
@@ -21,7 +22,7 @@ use anyhow::Result;
 use crossterm::{
     event::{
         DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture, Event,
-        EventStream, KeyCode, KeyEventKind, MouseEventKind,
+        EventStream, KeyCode, KeyEventKind, KeyModifiers, MouseEventKind,
     },
     execute,
 };
@@ -123,6 +124,14 @@ async fn main() -> Result<()> {
     if std::env::args().nth(1).as_deref() == Some("mcp-bridge") {
         let socket = std::env::args().nth(2).unwrap_or_default();
         return Ok(local::bridge(&socket, &jane::tool_specs())?);
+    }
+    // A look at the loading screen without waiting on a model: `b` marks the scene as written,
+    // `r` starts again, any other key leaves.
+    if std::env::args().nth(1).as_deref() == Some("loading") {
+        let mut terminal = ratatui::init();
+        let result = preview_loading(&mut terminal).await;
+        ratatui::restore();
+        return result;
     }
     if std::env::args().nth(1).as_deref() == Some("gallery") {
         sprites::load()?; // Report a broken sprite file before the screen is taken over.
@@ -241,48 +250,64 @@ enum End {
     ShellExited(Option<String>),
 }
 
-/// Runs `work` while the screen shows a connection being made.
-async fn connecting_while<T>(
-    terminal: &mut ratatui::DefaultTerminal,
-    began: Instant,
-    work: impl std::future::Future<Output = T>,
-) -> Result<T> {
-    tokio::pin!(work);
-    let mut tick = tokio::time::interval(Duration::from_millis(80));
+async fn preview_loading(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
+    let mut keys = EventStream::new();
+    let mut tick = tokio::time::interval(Duration::from_millis(66));
+    let (mut began, mut building, mut seed) = (Instant::now(), None, std::process::id() as u64);
     loop {
         tokio::select! {
-            done = &mut work => return Ok(done),
+            Some(Ok(event)) = keys.next() => {
+                let Event::Key(key) = event else { continue };
+                if key.kind == KeyEventKind::Release {
+                    continue;
+                }
+                match key.code {
+                    KeyCode::Char('b') => building = Some(began.elapsed()),
+                    KeyCode::Char('r') => (began, building, seed) = (Instant::now(), None, seed + 1),
+                    _ => return Ok(()),
+                }
+            }
             _ = tick.tick() => {
-                let lines = connecting(began.elapsed());
                 terminal.draw(|frame| {
                     let area = frame.area();
-                    for (row, line) in lines.iter().enumerate().take(area.height as usize) {
-                        frame.buffer_mut().set_stringn(0, row as u16, line, area.width as usize, ratatui::style::Style::default());
-                    }
+                    loading::draw(frame.buffer_mut(), area, began.elapsed(), seed, building);
                 })?;
             }
         }
     }
 }
 
-/// What the screen shows while the run's scene is being written: an old-fashioned
-/// connection, one line at a time, then a carrier that keeps the player company.
-fn connecting(elapsed: Duration) -> Vec<String> {
-    const SCRIPT: [(u64, &str); 4] = [
-        (0, "Trying 0.0.0.0..."),
-        (700, "Connected."),
-        (1100, "Escape character is '^]'."),
-        (1700, ""),
-    ];
-    let millis = elapsed.as_millis() as u64;
-    let mut lines: Vec<String> =
-        SCRIPT.iter().filter(|(at, _)| millis >= *at).map(|(_, line)| line.to_string()).collect();
-    if millis >= 1700 {
-        let spin = ['|', '/', '-', '\\'][(millis / 120 % 4) as usize];
-        let dots = ".".repeat(((millis - 1700) / 600 % 4) as usize);
-        lines.push(format!("{spin} waking{dots}"));
+/// Runs `work` while the loading screen plays. `None` if the player quit (F12 or Ctrl-C)
+/// before it finished.
+async fn connecting_while<T>(
+    terminal: &mut ratatui::DefaultTerminal,
+    began: Instant,
+    building: Option<Duration>,
+    work: impl std::future::Future<Output = T>,
+) -> Result<Option<T>> {
+    tokio::pin!(work);
+    let seed = std::process::id() as u64;
+    let mut keys = EventStream::new();
+    let mut tick = tokio::time::interval(Duration::from_millis(66));
+    loop {
+        tokio::select! {
+            done = &mut work => return Ok(Some(done)),
+            Some(Ok(event)) = keys.next() => {
+                if let Event::Key(key) = event {
+                    let ctrl_c = key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL);
+                    if key.kind != KeyEventKind::Release && (key.code == KeyCode::F(12) || ctrl_c) {
+                        return Ok(None);
+                    }
+                }
+            }
+            _ = tick.tick() => {
+                terminal.draw(|frame| {
+                    let area = frame.area();
+                    loading::draw(frame.buffer_mut(), area, began.elapsed(), seed, building);
+                })?;
+            }
+        }
     }
-    lines
 }
 
 /// Opens this run's recording folder, unless recording is off. Never stops the game.
@@ -336,7 +361,10 @@ async fn run(
     let mut scene = if jane_enabled {
         match jane::take_scene(record) {
             Some(scene) => Some(scene),
-            None => connecting_while(terminal, began, jane::write_scene(record, jane::Pace::Waiting)).await?,
+            None => match connecting_while(terminal, began, None, jane::write_scene(record, jane::Pace::Waiting)).await? {
+                Some(scene) => scene,
+                None => return Ok(End::Quit),
+            },
         }
     } else {
         None
@@ -354,12 +382,15 @@ async fn run(
     };
     if let Some(written) = scene.as_mut() {
         let container = shell.container.clone();
-        connecting_while(terminal, began, async {
+        let built = connecting_while(terminal, began, Some(began.elapsed()), async {
             // Give docker a moment to have the container up before the first exec.
             tokio::time::sleep(Duration::from_millis(700)).await;
             jane::build_scene(&container, written, record).await
         })
         .await?;
+        if built.is_none() {
+            return Ok(End::Quit);
+        }
     }
     let started = Instant::now();
 
