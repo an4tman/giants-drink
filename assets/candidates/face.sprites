@@ -5,9 +5,11 @@
 # Brows, eyes and a mouth of light, drawn straight over whatever is on the screen. There is
 # no head, no outline and nothing behind her, so every pixel she has goes to expression: lids,
 # irises that can look about, a soft glow under each eye, lips with a shaded lower edge.
+# She is all one family of blues, from the white of her eyes to the deep blue of her lips.
 #
 # She is a projection, and comes into focus a step each time she speaks: two points of light;
-# then her eyes alone, faint, among motes of static; then her whole face as a faint haze;
+# then her eyes alone, faint, among motes of static; then her whole face as a faint haze,
+# the lines of the projection showing from the start;
 # then stronger, with every other line of her barely lit; then solid, the lines of the
 # projection still plain and rolling; then her full self, in which the lines can only just
 # be seen.
@@ -24,10 +26,10 @@ i #4fd8ff
 u #0d2a3d
 b #7fb4d4
 B #7fb4d470
-m #ff8f7d
-M #c9645a
-t #fff4ee
-p #ff9fb870
+m #6aa9e6
+M #3d6fae
+t #e6f5ff
+p #8fb4ff60
 d #3a567090
 e #3a567050
 
@@ -37,10 +39,10 @@ neutral    #9fd8f0
 curious    #7fe8ff
 amused     #ffd36e
 smug       #d9a0ff
-alarmed    #ff6f5f   b=#ffb0a0 B=#ffb0a0
+alarmed    #ff6f5f
 blink      =
 thinking   #a9a4e8
-deep       #5868c8   l=#6878b8 b=#4c5a90 B=#4c5a90 m=#6878b8
+deep       #5868c8   l=#6878b8 b=#4c5a90 B=#4c5a90 m=#5868a8 M=#3c487c
 
 [growth]
 # form     shown once she has spoken this many times
@@ -73,7 +75,8 @@ WwW....WwW
 # Barely there: her eyes alone, faint, among a few motes of static.
 [form motes]
 ticks 4
-opacity 35
+opacity 45
+scanlines 40
 face eyes 0 0
 ....e....e......
 ................
@@ -208,7 +211,8 @@ ________________
 # Her whole face, but as a faint haze.
 [form haze]
 ticks 4
-opacity 50
+opacity 55
+scanlines 35
 face jane 0 0
 ........e.......
 d...............
