@@ -219,8 +219,10 @@ tells her to read the first commands as evidence of confident or tentative play.
   cells) at her sixth. The four in between were made from `full` by thinning, dimming and
   interlacing it, so they must be redone if its outline changes.
 - Two ways of thinking. While a turn is being worked out she glances aside and three dots
-  light beside her. While the slower model works out a design in the background she shuts
-  her eyes, glows and dims, and three motes circle her head (`d` in the gallery).
+  light beside her. While the slower model works out a design in the background she glows
+  and dims and three motes circle her head (`d` in the gallery). That lasts about a minute
+  and she takes turns meanwhile, so the motes go on through her thinking and speaking; her
+  eyes shut only when she is doing neither, and the ring draws in to clear the bubble.
 - The bubble is a slate panel with half-cell margins, quarter-block corners, a drop shadow,
   a thin bar in the mood's tint and a wedge tail at her eyes. Backticks become amber code
   spans that are not broken across lines unless longer than one. Text is up to 40 wide.

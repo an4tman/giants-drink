@@ -441,20 +441,21 @@ impl Avatar {
         self.thinking = thinking;
     }
 
-    /// Deep thought, for the long calls to the designer: her eyes shut and motes circle her
-    /// head. A design is worked out in the background, so this outlasts the turn that asked
+    /// Deep thought, for the long calls to the designer: motes circle her head, and her eyes
+    /// shut while she is neither speaking nor working out a turn. A design is worked out in the background, so this outlasts the turn that asked
     /// for it and is independent of `set_thinking`.
     pub fn set_deep(&mut self, deep: bool) {
         self.deep = deep;
     }
 
     /// The motes that circle her head in deep thought: three, each with a fading trail, on a
-    /// tilted ring. `front` picks the half of the ring that passes in front of her.
-    fn draw_orbit(&self, buf: &mut Buffer, area: Rect, (x0, py0): (u16, i32), tint: Rgb, front: bool) {
+    /// tilted ring. `front` picks the half of the ring that passes in front of her; `reach`
+    /// is how many pixels the ring stands out from her sides.
+    fn draw_orbit(&self, buf: &mut Buffer, area: Rect, (x0, py0): (u16, i32), tint: Rgb, front: bool, reach: f32) {
         let (w, _) = self.size();
         let face_y = self.form().face.as_ref().map_or(0, |(_, _, y)| *y as i32);
         let (cx, cy) = (x0 as f32 + w as f32 / 2.0 - 0.5, py0 as f32 + face_y as f32 + 1.0);
-        let (rx, ry, tilt) = (w as f32 / 2.0 + 3.0, 3.0, 2.0);
+        let (rx, ry, tilt) = (w as f32 / 2.0 + reach, 3.0, 2.0);
         for mote in 0..3 {
             for (trail, fade) in [(2, 0.55), (1, 0.3), (0, 0.0)] {
                 let angle = self.tick as f32 * 0.11 + mote as f32 * std::f32::consts::TAU / 3.0 - trail as f32 * 0.28;
@@ -669,12 +670,15 @@ impl Avatar {
             return;
         }
         let speaking = self.bubble.as_ref().is_some_and(|b| b.open);
-        let deep = self.deep && !speaking && self.form().face.is_some();
-        let pondering = self.thinking && !speaking && !deep;
-        let overlay = if deep {
-            Some("deep")
-        } else if pondering {
+        // A design is worked out in the background while she goes on taking turns, so the
+        // motes circle her through everything else. Her eyes shut only when she has nothing
+        // nearer to attend to: a turn's thinking and a line being spoken both take her face.
+        let deep = self.deep && self.form().face.is_some();
+        let pondering = self.thinking && !speaking;
+        let overlay = if pondering {
             Some("thinking")
+        } else if deep && !speaking {
+            Some("deep")
         } else if self.tick % 90 < 4 {
             Some("blink")
         } else {
@@ -686,10 +690,12 @@ impl Avatar {
         }
         let tint = self.set.tint(self.mood.name(), overlay);
         let (x0, py0) = self.placed(area);
+        // The ring draws in while she speaks, to stay clear of the bubble.
+        let ring = (self.set.tint(self.mood.name(), Some("deep")), if speaking { 1.0 } else { 3.0 });
         if deep {
             // She glows and dims slowly, and the far half of the ring goes down before her.
-            picture.blend(tint, 0.1 + 0.1 * (self.tick as f32 * 0.08).sin());
-            self.draw_orbit(buf, area, (x0, py0), tint, false);
+            picture.blend(ring.0, 0.1 + 0.1 * (self.tick as f32 * 0.08).sin());
+            self.draw_orbit(buf, area, (x0, py0), ring.0, false, ring.1);
         }
 
         // The bubble goes down first, so she is drawn over its tail and never under it.
@@ -713,7 +719,7 @@ impl Avatar {
 
         draw_image(buf, area, &picture, x0 as i32, py0);
         if deep {
-            self.draw_orbit(buf, area, (x0, py0), tint, true);
+            self.draw_orbit(buf, area, (x0, py0), ring.0, true, ring.1);
         }
 
         if pondering {

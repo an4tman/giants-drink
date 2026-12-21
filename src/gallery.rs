@@ -388,14 +388,14 @@ mod tests {
             save(&format!("speak-{}", mood.name()), &buf);
         }
 
-        // Deep thought at three moments, to judge the ring of motes.
+        // Deep thought alone, with a turn's thinking, and while she speaks.
         let mut buf = shell_screen(area);
-        for (i, ticks) in [0, 9, 18].into_iter().enumerate() {
+        for (i, ticks) in [0, 9].into_iter().enumerate() {
             let mut avatar = Avatar::new(set.clone());
             avatar.pin_form(set.forms.iter().position(|f| f.name == "full"));
             let part = Rect::new(i as u16 * 30, 0, 40, 24);
             avatar.appear(part);
-            avatar.set_thinking(true);
+            avatar.set_thinking(i == 1);
             avatar.set_deep(true);
             for _ in 0..200 + ticks {
                 avatar.update(part, 23, &|_, _| false);
@@ -403,6 +403,21 @@ mod tests {
             avatar.render(&mut buf, part);
         }
         save("deep", &buf);
+        let mut avatar = Avatar::new(set.clone());
+        avatar.pin_form(set.forms.iter().position(|f| f.name == "full"));
+        avatar.appear(area);
+        avatar.set_deep(true);
+        avatar.say("warming up", Mood::Neutral, area);
+        for _ in 0..400 {
+            avatar.update(area, 23, &|_, _| false);
+        }
+        avatar.say(LINES[1], Mood::Amused, area);
+        for _ in 0..120 {
+            avatar.update(area, 23, &|_, _| false);
+        }
+        let mut buf = shell_screen(area);
+        avatar.render(&mut buf, area);
+        save("deep-speaking", &buf);
 
         // Bubbles alone over text, to judge the frame and the code style.
         let mut buf = shell_screen(area);
