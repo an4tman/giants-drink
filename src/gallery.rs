@@ -29,7 +29,7 @@ pub const LINES: [&str; 6] = [
     "try `grep -r jane /etc 2>/dev/null` and pretend you aren't curious.",
 ];
 const SHEET_KEYS: &str = " tab stage   up/down scroll   r reload file   p snapshot   q quit";
-const STAGE_KEYS: &str = " tab sheet  s say  m mood  f form  g grow  e restart  t think  o text  c cursor  r reload  p snap  q";
+const STAGE_KEYS: &str = " tab sheet  s say  m mood  f form  g grow  e restart  t think  d deep  o text  c cursor  r reload  p snap  q";
 
 fn text(buf: &mut Buffer, x: u16, y: u16, text: &str, style: Style) {
     let area = buf.area;
@@ -180,7 +180,7 @@ pub async fn run(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
     let mut scroll = 0u16;
     let mut tick = 0u64;
     let (mut mood, mut line, mut pinned) = (0usize, 0usize, None::<usize>);
-    let (mut cursor_at_bottom, mut long_lines, mut thinking) = (true, false, false);
+    let (mut cursor_at_bottom, mut long_lines, mut thinking, mut deep) = (true, false, false, false);
     let mut status = format!("sprites: {source}");
     let mut snapshot = false;
     let mut snapshots = 0;
@@ -234,12 +234,19 @@ pub async fn run(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
                     KeyCode::Char('e') => {
                         avatar.reset();
                         avatar.set_thinking(thinking);
+                        avatar.set_deep(deep);
                         status = "session restarted: s for her first words, t for the first flicker".to_string();
                     }
                     KeyCode::Char('t') => {
                         thinking = !thinking;
                         avatar.appear(stage);
                         avatar.set_thinking(thinking);
+                    }
+                    KeyCode::Char('d') => {
+                        deep = !deep;
+                        avatar.appear(stage);
+                        avatar.set_thinking(thinking);
+                        avatar.set_deep(deep);
                     }
                     KeyCode::Char('o') => long_lines = !long_lines,
                     KeyCode::Char('c') => cursor_at_bottom = !cursor_at_bottom,
@@ -330,19 +337,20 @@ mod tests {
 
         // The sheet, tall enough for every form.
         let height = set.forms.iter().map(|f| f.height.div_ceil(2) + 4).sum::<u16>() + 2;
-        let area = Rect::new(0, 0, 124, height);
+        let area = Rect::new(0, 0, 150, height);
         let mut buf = Buffer::empty(area);
         draw_sheet(&mut buf, area, &set, 0, 0);
         save("sheet", &buf);
 
         // Each growth stage, and each candidate, over shell output in two animation frames.
         let area = Rect::new(0, 0, 100, 24);
-        let mut buf = shell_screen(area);
+        let wide = Rect::new(0, 0, 130, 24);
+        let mut buf = shell_screen(wide);
         let mut x = 2;
         for form in &set.forms {
             for (row, tick) in [(1, 0), (12, form.ticks)] {
                 let picture = set.picture(form, tick, "neutral", None);
-                draw_image(&mut buf, area, &picture, x, row * 2 + 1);
+                draw_image(&mut buf, wide, &picture, x, row * 2 + 1);
             }
             text(&mut buf, x as u16, 22, &form.name, Style::new().fg(Color::Yellow));
             x += form.width as i32 + 4;
@@ -351,11 +359,11 @@ mod tests {
 
         // Every mood and overlay on the full form, over text, at whole and half rows.
         let full = set.forms.iter().find(|f| f.name == "full").unwrap();
-        let mut buf = shell_screen(area);
+        let mut buf = shell_screen(wide);
         let faces = MOODS.iter().map(|m| (*m, None)).chain(OVERLAYS.iter().map(|o| ("neutral", Some(*o))));
         for (i, (mood, overlay)) in faces.enumerate() {
             let x = 2 + i as i32 * (full.width as i32 + 1);
-            draw_image(&mut buf, area, &set.picture(full, 0, mood, overlay), x, 2 + (i as i32 % 2));
+            draw_image(&mut buf, wide, &set.picture(full, 0, mood, overlay), x, 2 + (i as i32 % 2));
             text(&mut buf, x as u16, 13, overlay.unwrap_or(mood), Style::new().fg(Color::Yellow));
         }
         save("moods", &buf);
@@ -379,6 +387,22 @@ mod tests {
             avatar.render(&mut buf, area);
             save(&format!("speak-{}", mood.name()), &buf);
         }
+
+        // Deep thought at three moments, to judge the ring of motes.
+        let mut buf = shell_screen(area);
+        for (i, ticks) in [0, 9, 18].into_iter().enumerate() {
+            let mut avatar = Avatar::new(set.clone());
+            avatar.pin_form(set.forms.iter().position(|f| f.name == "full"));
+            let part = Rect::new(i as u16 * 30, 0, 40, 24);
+            avatar.appear(part);
+            avatar.set_thinking(true);
+            avatar.set_deep(true);
+            for _ in 0..200 + ticks {
+                avatar.update(part, 23, &|_, _| false);
+            }
+            avatar.render(&mut buf, part);
+        }
+        save("deep", &buf);
 
         // Bubbles alone over text, to judge the frame and the code style.
         let mut buf = shell_screen(area);

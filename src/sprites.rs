@@ -11,7 +11,7 @@ use anyhow::{anyhow, bail, Context, Result};
 pub const EMBEDDED: &str = include_str!("../assets/jane.sprites");
 const LOCAL_FILE: &str = "assets/jane.sprites";
 pub const MOODS: [&str; 5] = ["neutral", "curious", "amused", "smug", "alarmed"];
-pub const OVERLAYS: [&str; 2] = ["blink", "thinking"];
+pub const OVERLAYS: [&str; 3] = ["blink", "thinking", "deep"];
 
 pub type Rgb = (u8, u8, u8);
 
@@ -436,8 +436,8 @@ a.
     fn built_in_sprites_parse_and_grow_from_spark_to_full() {
         let set = parse(EMBEDDED).unwrap();
         assert_eq!(set.forms[set.form_for(0)].name, "spark");
-        assert_eq!(set.forms[set.form_for(1)].name, "wisp");
-        assert_eq!(set.forms[set.form_for(4)].name, "sketch");
+        assert_eq!(set.forms[set.form_for(1)].name, "motes");
+        assert_eq!(set.forms[set.form_for(5)].name, "scan");
         assert_eq!(set.forms[set.form_for(99)].name, "full");
         let full = &set.forms[set.form_for(99)];
         assert!((12..=16).contains(&full.width), "full is {} wide", full.width);
@@ -447,7 +447,7 @@ a.
             }
             // Every mood and overlay can be drawn on every form.
             for mood in MOODS {
-                for overlay in [None, Some("blink"), Some("thinking")] {
+                for overlay in [None, Some("blink"), Some("thinking"), Some("deep")] {
                     let image = set.picture(form, 0, mood, overlay);
                     assert!(image.px.iter().any(Option::is_some), "{} {mood} is empty", form.name);
                 }

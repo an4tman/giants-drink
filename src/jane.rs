@@ -735,10 +735,12 @@ async fn tool_output(ctx: &Ctx, call: &BetaToolUseBlock) -> Result<String, Strin
                 return Ok("A design is already being worked out. It will reach you as its own message when it is ready; carry on until then.".into());
             }
             log("  design (started)");
-            let (client, record, designs, designing) =
-                (client.clone(), record.clone(), ctx.designs.clone(), ctx.designing.clone());
+            let _ = tx.send(AppEvent::JaneDeep(true));
+            let (client, record, tx, designs, designing) =
+                (client.clone(), record.clone(), tx.clone(), ctx.designs.clone(), ctx.designing.clone());
             tokio::spawn(async move {
                 let result = design(&client, &record, input).await;
+                let _ = tx.send(AppEvent::JaneDeep(false));
                 designing.store(false, std::sync::atomic::Ordering::SeqCst);
                 let _ = designs.send(result);
             });

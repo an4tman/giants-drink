@@ -39,6 +39,8 @@ pub enum AppEvent {
     JaneThinking(bool),
     /// A call to the model failed; one plain line to show the player.
     JaneUnreachable(String),
+    /// Jane has handed a design to the slower model (true) or has it back (false).
+    JaneDeep(bool),
     /// Jane offers a command as ghost text; `reply` gets the tool result.
     Suggest {
         command: String,
@@ -518,6 +520,10 @@ async fn run(
                 AppEvent::JaneThinking(thinking) => {
                     record.event("thinking", json!({ "on": thinking }));
                     avatar.set_thinking(thinking);
+                }
+                AppEvent::JaneDeep(deep) => {
+                    record.event("deep", json!({ "on": deep }));
+                    avatar.set_deep(deep);
                 }
             },
             _ = tick.tick() => {

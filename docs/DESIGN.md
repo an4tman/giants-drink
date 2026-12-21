@@ -207,14 +207,24 @@ tells her to read the first commands as evidence of confident or tentative play.
   lost); a cell with nothing in it is left alone. She moves and bobs in half-row steps.
 - The file has a palette, mood tints and recolours, and face patches laid over each body,
   so a new expression is a small patch, not a redrawn body.
-- She comes into focus like a picture loading: spark (a blinking cursor of light), wisp
-  (static in her shape with two glints), sketch (a 2x2 mosaic of her, eyes already sharp),
-  full (14x18 pixels, 14x9 cells: a phosphor drop lit from the upper left, lilac rim,
-  swaying tail, the cursor blinking above her). Candidates `full-round` and `full-flame`.
+- She is a face Jane has chosen to wear, as in the books: a young woman with short hair,
+  projected in light over the terminal. Before she speaks she is a jewel of light, the spark
+  the player sees from their first command; it takes the colour of her mood and dissolves
+  into her as she forms. Her later forms carry no mood colour: the face shows the mood, and
+  the bubble's bar is tinted with it.
+- She comes into focus a step each time she speaks, in six forms: spark (the jewel alone),
+  motes (the jewel, a few specks of static and two glints) at her first line, haze (static
+  in her shape) at her second, trace (every other line of her, face already sharp) at her
+  third, scan (all of her, lines still rolling) at her fourth, full (14x17 pixels, 14x9
+  cells) at her sixth. The four in between were made from `full` by thinning, dimming and
+  interlacing it, so they must be redone if its outline changes.
+- Two ways of thinking. While a turn is being worked out she glances aside and three dots
+  light beside her. While the slower model works out a design in the background she shuts
+  her eyes, glows and dims, and three motes circle her head (`d` in the gallery).
 - The bubble is a slate panel with half-cell margins, quarter-block corners, a drop shadow,
   a thin bar in the mood's tint and a wedge tail at her eyes. Backticks become amber code
   spans that are not broken across lines unless longer than one. Text is up to 40 wide.
-- Still a guess: whether the wisp's static erases too much text under it; tail size.
+- Still a guess: whether the static of her early forms erases too much text under it; tail size.
 
 ## Open decisions
 

@@ -101,6 +101,7 @@ pub struct Avatar {
     mood: Mood,
     bubble: Option<Bubble>,
     thinking: bool,
+    deep: bool,
     /// The bubble stays up past its reading time (while a suggestion it explains is showing).
     pinned: bool,
     spoken: u32,
@@ -360,6 +361,7 @@ impl Avatar {
             mood: Mood::Neutral,
             bubble: None,
             thinking: false,
+            deep: false,
             pinned: false,
             spoken: 0,
             form,
@@ -437,6 +439,34 @@ impl Avatar {
 
     pub fn set_thinking(&mut self, thinking: bool) {
         self.thinking = thinking;
+    }
+
+    /// Deep thought, for the long calls to the designer: her eyes shut and motes circle her
+    /// head. A design is worked out in the background, so this outlasts the turn that asked
+    /// for it and is independent of `set_thinking`.
+    pub fn set_deep(&mut self, deep: bool) {
+        self.deep = deep;
+    }
+
+    /// The motes that circle her head in deep thought: three, each with a fading trail, on a
+    /// tilted ring. `front` picks the half of the ring that passes in front of her.
+    fn draw_orbit(&self, buf: &mut Buffer, area: Rect, (x0, py0): (u16, i32), tint: Rgb, front: bool) {
+        let (w, _) = self.size();
+        let face_y = self.form().face.as_ref().map_or(0, |(_, _, y)| *y as i32);
+        let (cx, cy) = (x0 as f32 + w as f32 / 2.0 - 0.5, py0 as f32 + face_y as f32 + 1.0);
+        let (rx, ry, tilt) = (w as f32 / 2.0 + 3.0, 3.0, 2.0);
+        for mote in 0..3 {
+            for (trail, fade) in [(2, 0.55), (1, 0.3), (0, 0.0)] {
+                let angle = self.tick as f32 * 0.11 + mote as f32 * std::f32::consts::TAU / 3.0 - trail as f32 * 0.28;
+                if (angle.sin() >= 0.0) != front {
+                    continue;
+                }
+                let x = (cx + rx * angle.cos()).round() as i32;
+                let y = (cy + ry * angle.sin() - tilt * angle.cos()).round() as i32;
+                let colour = if trail == 0 { mix(tint, (255, 255, 255), 0.5) } else { mix(tint, (0, 0, 0), fade) };
+                draw_image(buf, area, &Image { width: 1, height: 1, px: vec![Some(colour)] }, x, y);
+            }
+        }
     }
 
     /// Gallery only: hold one form whatever she has said, or `None` to let her grow.
@@ -639,8 +669,11 @@ impl Avatar {
             return;
         }
         let speaking = self.bubble.as_ref().is_some_and(|b| b.open);
-        let pondering = self.thinking && !speaking;
-        let overlay = if pondering {
+        let deep = self.deep && !speaking && self.form().face.is_some();
+        let pondering = self.thinking && !speaking && !deep;
+        let overlay = if deep {
+            Some("deep")
+        } else if pondering {
             Some("thinking")
         } else if self.tick % 90 < 4 {
             Some("blink")
@@ -653,6 +686,11 @@ impl Avatar {
         }
         let tint = self.set.tint(self.mood.name(), overlay);
         let (x0, py0) = self.placed(area);
+        if deep {
+            // She glows and dims slowly, and the far half of the ring goes down before her.
+            picture.blend(tint, 0.1 + 0.1 * (self.tick as f32 * 0.08).sin());
+            self.draw_orbit(buf, area, (x0, py0), tint, false);
+        }
 
         // The bubble goes down first, so she is drawn over its tail and never under it.
         if let Some(bubble) = self.bubble.as_ref().filter(|b| b.open) {
@@ -674,6 +712,9 @@ impl Avatar {
         }
 
         draw_image(buf, area, &picture, x0 as i32, py0);
+        if deep {
+            self.draw_orbit(buf, area, (x0, py0), tint, true);
+        }
 
         if pondering {
             // Three pixels that light one at a time beside her head.
@@ -850,7 +891,7 @@ mod tests {
         avatar.appear(AREA);
         avatar.say("hello there", Mood::Curious, AREA);
         assert_eq!(avatar.state(), State::Entrance(0));
-        assert_eq!(avatar.form().name, "wisp");
+        assert_eq!(avatar.form().name, "motes");
         let mut leftmost = f32::MAX;
         let mut spoke_at = None;
         let mut half_rows = false;
@@ -878,7 +919,7 @@ mod tests {
     #[test]
     fn later_words_skip_the_entrance_and_she_grows() {
         let mut avatar = avatar();
-        for _ in 0..5 {
+        for _ in 0..6 {
             avatar.say("again", Mood::Neutral, AREA);
             run(&mut avatar, 300, 23, &|_, _| false);
         }
@@ -925,7 +966,7 @@ mod tests {
     fn the_bubble_points_at_her_and_covers_neither_her_nor_the_typing_row() {
         let mut avatar = avatar();
         avatar.pin_form(avatar.set.forms.iter().position(|f| f.name == "full"));
-        avatar.spoken = 5;
+        avatar.spoken = 6;
         avatar.appear(AREA);
         avatar.say("a longer line, so that the bubble wraps onto `three` or more rows of text", Mood::Smug, AREA);
         run(&mut avatar, 40, 23, &|_, _| false);
