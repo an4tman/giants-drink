@@ -198,6 +198,10 @@ pub async fn run(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
                 if key.kind == KeyEventKind::Release {
                     continue;
                 }
+                // The keys that act on her only show anything on the stage, so they go there.
+                if matches!(key.code, KeyCode::Char('s' | 'm' | 'f' | 'g' | 'e' | 't' | 'd' | 'o' | 'c')) {
+                    on_stage = true;
+                }
                 match key.code {
                     KeyCode::Char('q') | KeyCode::Esc | KeyCode::F(12) => return Ok(()),
                     KeyCode::Tab => on_stage = !on_stage,
@@ -217,7 +221,7 @@ pub async fn run(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
                     }
                     KeyCode::Char('m') => {
                         mood = (mood + 1) % Mood::ALL.len();
-                        status = format!("next line will be {}", Mood::ALL[mood].name());
+                        status = format!("her next line will be {}: press s to hear it", Mood::ALL[mood].name());
                     }
                     KeyCode::Char('f') => {
                         let next = pinned.map_or(0, |form| (form + 1) % avatar.sprites().forms.len());

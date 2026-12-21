@@ -1,12 +1,23 @@
-# A. "Lit by your screen" - a face with no head. There is no outline, hair or skull: only
-# the glow of the player's own terminal catching one cheek and jaw, and the features she
-# bothers to render (her eyes are pure light). The rest of her is the terminal's dark.
-# The one coloured thing is a small green glint at her ear, where she listens from; the
-# spark is her eyes opening in the dark before she has a face at all.
+# Jane, lit by your screen: a candidate look. Load it with
+#   GIANTS_DRINK_SPRITES=assets/candidates/screen-lit.sprites cargo run -- gallery
+# The format is described at the top of assets/jane.sprites.
+#
+# A face with no head. There is no outline, hair or skull: only the glow of the player's own
+# terminal catching one cheek and jaw, and the features she bothers to render. Her eyes are
+# pure light. The rest of her is the terminal's dark (key `k`, which should match the
+# terminal's background colour). The one coloured thing is a green glint at her ear, where
+# she listens from.
+#
+# She arrives as the light finds her, a step each time she speaks: two eyes opening in the
+# dark; then her eyes and brows, with a patch of dark behind them; then her mouth and the
+# glint at her ear; then the first dim stretch of cheek either side of the ear; then the
+# whole edge of her, still dim; then her full self, the edge bright and flickering like light
+# from a screen.
 
 [palette]
 r #dff6ff
 s #6f9fc0
+d #3a5670
 k #101216
 w #f4fcff
 b #7fb4d4
@@ -14,19 +25,26 @@ m #ff8f7d
 j #5dffb0
 
 [moods]
+# name     tint      palette changes
 neutral    #9fd8f0
 curious    #7fe8ff
 amused     #ffd36e
 smug       #d9a0ff
-alarmed    #ff6f5f   r=#ffd9cf s=#c07f6f
+alarmed    #ff6f5f   r=#ffd9cf s=#c07f6f d=#70483f
 blink      =
 thinking   #a9a4e8
-deep       #5868c8   r=#6f7fb0 s=#3f4f78 m=#6f7fb0 b=#6f7fb0 j=#d8fff0
+deep       #5868c8   r=#6f7fb0 s=#3f4f78 d=#2a3550 m=#6f7fb0 b=#6f7fb0 j=#d8fff0
 
 [growth]
+# form     shown once she has spoken this many times
 spark      0
-full       1
+eyes       1
+voice      2
+cheek      3
+edge       4
+full       6
 
+# Two eyes opening in the dark, before she has a face at all.
 [form spark]
 ticks 6
 w..w
@@ -37,29 +55,511 @@ b..b
 ---
 ....
 
-[form full]
-ticks 10
+# Her eyes and brows, with only as much of her dark as they need behind them.
+[form eyes]
+ticks 8
+face eyes 3 2
+..............
+..............
+..............
+..............
+...kkkkkkkkkk.
+...kkkkkkkkkk.
+...kkkkkkkkkk.
+...kkkkkkkkkk.
+...kkkkkkkkkk.
+..............
+..............
+..............
+..............
+..............
+..............
+..............
+
+[face eyes neutral]
+..........
+..........
+.bbb..bbb.
+..........
+..ww..ww..
+..ww..ww..
+[face eyes curious]
+......bbb.
+..........
+.bbb......
+......ww..
+..ww..ww..
+..ww..ww..
+[face eyes amused]
+..........
+..........
+.bbb..bbb.
+..........
+..w....w..
+.w.w..w.w.
+[face eyes smug]
+..........
+......bbb.
+..........
+.bbb......
+..ww..bbb.
+......ww..
+[face eyes alarmed]
+.bbb..bbb.
+..........
+..........
+.www..www.
+.wkw..wkw.
+.www..www.
+[face eyes blink]
+..........
+..........
+..........
+kkkkkkkkkk
+kkkkkkkkkk
+kbbbkkbbbk
+[face eyes thinking]
+..........
+..........
+..........
+kkkwwkkkww
+kkkwwkkkww
+kkkkkkkkkk
+[face eyes deep]
+kkkkkkkkkk
+kkkkkkkkkk
+kkkkkkkkkk
+kkkkkkkkkk
+kkkkkkkkkk
+kbbbkkbbbk
+
+# Now her mouth, and the glint at her ear: she is listening.
+[form voice]
+ticks 8
+face jane 3 2
+..............
+..............
+..............
+..kkkkkkkkkkk.
+..kkkkkkkkkkk.
+..kkkkkkkkkkk.
+..kkkkkkkkkkk.
+..kkkkkkkkkkk.
+j.kkkkkkkkkkk.
+j.kkkkkkkkkkk.
+...kkkkkkkkkk.
+...kkkkkkkkk..
+....kkkkkkkk..
+.....kkkkkk...
+..............
+..............
+
+# The light finds the cheek either side of her ear, dimly.
+[form cheek]
+ticks 6
+face jane 3 2
+..............
+..............
+..kkkkkkkkkk..
+.kkkkkkkkkkkk.
+kkkkkkkkkkkkk.
+kkkkkkkkkkkkk.
+skkkkkkkkkkkk.
+dkkkkkkkkkkkk.
+jskkkkkkkkkkk.
+jskkkkkkkkkkk.
+.sskkkkkkkkkk.
+..skkkkkkkkk..
+..kkkkkkkkkk..
+...kkkkkkkk...
+....kkkkkk....
+......kkk.....
+---
+..............
+..............
+..kkkkkkkkkk..
+.kkkkkkkkkkkk.
+kkkkkkkkkkkkk.
+kkkkkkkkkkkkk.
+skkkkkkkkkkkk.
+dkkkkkkkkkkkk.
+jskkkkkkkkkkk.
+jskkkkkkkkkkk.
+.sskkkkkkkkkk.
+..skkkkkkkkk..
+..kkkkkkkkkk..
+...kkkkkkkk...
+....kkkkkk....
+......kkk.....
+---
+..............
+..............
+..kkkkkkkkkk..
+.kkkkkkkkkkkk.
+kkkkkkkkkkkkk.
+kkkkkkkkkkkkk.
+skkkkkkkkkkkk.
+dkkkkkkkkkkkk.
+jdkkkkkkkkkkk.
+jskkkkkkkkkkk.
+.ddkkkkkkkkkk.
+..skkkkkkkkk..
+..kkkkkkkkkk..
+...kkkkkkkk...
+....kkkkkk....
+......kkk.....
+---
+..............
+..............
+..kkkkkkkkkk..
+.kkkkkkkkkkkk.
+kkkkkkkkkkkkk.
+kkkkkkkkkkkkk.
+skkkkkkkkkkkk.
+skkkkkkkkkkkk.
+jdkkkkkkkkkkk.
+jskkkkkkkkkkk.
+.ddkkkkkkkkkk.
+..skkkkkkkkk..
+..kkkkkkkkkk..
+...kkkkkkkk...
+....kkkkkk....
+......kkk.....
+---
+..............
+..............
+..kkkkkkkkkk..
+.kkkkkkkkkkkk.
+kkkkkkkkkkkkk.
+kkkkkkkkkkkkk.
+dkkkkkkkkkkkk.
+skkkkkkkkkkkk.
+jskkkkkkkkkkk.
+jdkkkkkkkkkkk.
+.dskkkkkkkkkk.
+..dkkkkkkkkk..
+..kkkkkkkkkk..
+...kkkkkkkk...
+....kkkkkk....
+......kkk.....
+---
+..............
+..............
+..kkkkkkkkkk..
+.kkkkkkkkkkkk.
+kkkkkkkkkkkkk.
+kkkkkkkkkkkkk.
+dkkkkkkkkkkkk.
+skkkkkkkkkkkk.
+jskkkkkkkkkkk.
+jdkkkkkkkkkkk.
+.sskkkkkkkkkk.
+..dkkkkkkkkk..
+..kkkkkkkkkk..
+...kkkkkkkk...
+....kkkkkk....
+......kkk.....
+---
+..............
+..............
+..kkkkkkkkkk..
+.kkkkkkkkkkkk.
+kkkkkkkkkkkkk.
+kkkkkkkkkkkkk.
+dkkkkkkkkkkkk.
+skkkkkkkkkkkk.
+jskkkkkkkkkkk.
+jdkkkkkkkkkkk.
+.sskkkkkkkkkk.
+..skkkkkkkkk..
+..kkkkkkkkkk..
+...kkkkkkkk...
+....kkkkkk....
+......kkk.....
+---
+..............
+..............
+..kkkkkkkkkk..
+.kkkkkkkkkkkk.
+kkkkkkkkkkkkk.
+kkkkkkkkkkkkk.
+skkkkkkkkkkkk.
+skkkkkkkkkkkk.
+jdkkkkkkkkkkk.
+jskkkkkkkkkkk.
+.sdkkkkkkkkkk.
+..skkkkkkkkk..
+..kkkkkkkkkk..
+...kkkkkkkk...
+....kkkkkk....
+......kkk.....
+
+# The whole edge of her, cheek to chin, still dim.
+[form edge]
+ticks 6
 face jane 3 2
 ..............
 ..............
 ..skkkkkkkkk..
+.skkkkkkkkkkk.
+sskkkkkkkkkkk.
+skkkkkkkkkkkk.
+skkkkkkkkkkkk.
+dkkkkkkkkkkkk.
+jskkkkkkkkkkk.
+jskkkkkkkkkkk.
+.sskkkkkkkkkk.
+..skkkkkkkkk..
+..sdkkkkkkkk..
+...sskkkkkk...
+....ssskkk....
+......sss.....
+---
+..............
+..............
+..skkkkkkkkk..
+.skkkkkkkkkkk.
+sskkkkkkkkkkk.
+skkkkkkkkkkkk.
+skkkkkkkkkkkk.
+dkkkkkkkkkkkk.
+jskkkkkkkkkkk.
+jskkkkkkkkkkk.
+.sskkkkkkkkkk.
+..skkkkkkkkk..
+..sdkkkkkkkk..
+...sskkkkkk...
+....ssskkk....
+......sss.....
+---
+..............
+..............
+..skkkkkkkkk..
+.skkkkkkkkkkk.
+sskkkkkkkkkkk.
+skkkkkkkkkkkk.
+skkkkkkkkkkkk.
+dkkkkkkkkkkkk.
+jdkkkkkkkkkkk.
+jskkkkkkkkkkk.
+.ddkkkkkkkkkk.
+..skkkkkkkkk..
+..sdkkkkkkkk..
+...sskkkkkk...
+....ssskkk....
+......dss.....
+---
+..............
+..............
+..skkkkkkkkk..
+.skkkkkkkkkkk.
+sskkkkkkkkkkk.
+dkkkkkkkkkkkk.
+skkkkkkkkkkkk.
+skkkkkkkkkkkk.
+jdkkkkkkkkkkk.
+jskkkkkkkkkkk.
+.ddkkkkkkkkkk.
+..skkkkkkkkk..
+..dskkkkkkkk..
+...sdkkkkkk...
+....sddkkk....
+......ddd.....
+---
+..............
+..............
+..skkkkkkkkk..
+.skkkkkkkkkkk.
+ddkkkkkkkkkkk.
+dkkkkkkkkkkkk.
+dkkkkkkkkkkkk.
+skkkkkkkkkkkk.
+jskkkkkkkkkkk.
+jdkkkkkkkkkkk.
+.dskkkkkkkkkk.
+..dkkkkkkkkk..
+..dskkkkkkkk..
+...ddkkkkkk...
+....dddkkk....
+......ddd.....
+---
+..............
+..............
+..skkkkkkkkk..
+.skkkkkkkkkkk.
+ddkkkkkkkkkkk.
+dkkkkkkkkkkkk.
+dkkkkkkkkkkkk.
+skkkkkkkkkkkk.
+jskkkkkkkkkkk.
+jdkkkkkkkkkkk.
+.sskkkkkkkkkk.
+..dkkkkkkkkk..
+..sskkkkkkkk..
+...dskkkkkk...
+....ddskkk....
+......ssd.....
+---
+..............
+..............
+..skkkkkkkkk..
+.skkkkkkkkkkk.
+dskkkkkkkkkkk.
+skkkkkkkkkkkk.
+dkkkkkkkkkkkk.
+skkkkkkkkkkkk.
+jskkkkkkkkkkk.
+jdkkkkkkkkkkk.
+.sskkkkkkkkkk.
+..skkkkkkkkk..
+..sskkkkkkkk..
+...dskkkkkk...
+....ssskkk....
+......sss.....
+---
+..............
+..............
+..dkkkkkkkkk..
+.dkkkkkkkkkkk.
+sskkkkkkkkkkk.
+skkkkkkkkkkkk.
+skkkkkkkkkkkk.
+skkkkkkkkkkkk.
+jdkkkkkkkkkkk.
+jskkkkkkkkkkk.
+.sdkkkkkkkkkk.
+..skkkkkkkkk..
+..dskkkkkkkk..
+...sskkkkkk...
+....ssskkk....
+......sds.....
+
+# Her full self: the edge bright, flickering unevenly like light from a screen.
+[form full]
+ticks 6
+face jane 3 2
+..............
+..............
+..rkkkkkkkkk..
 .rkkkkkkkkkkk.
-rskkkkkkkkkkk.
+rrkkkkkkkkkkk.
 rkkkkkkkkkkkk.
 rkkkkkkkkkkkk.
-rkkkkkkkkkkkk.
+skkkkkkkkkkkk.
 jrkkkkkkkkkkk.
 jrkkkkkkkkkkk.
-.srkkkkkkkkkk.
+.rrkkkkkkkkkk.
+..rkkkkkkkkk..
+..rskkkkkkkk..
+...rrkkkkkk...
+....rrrkkk....
+......rrr.....
+---
+..............
+..............
+..rkkkkkkkkk..
+.rkkkkkkkkkkk.
+rrkkkkkkkkkkk.
+rkkkkkkkkkkkk.
+rkkkkkkkkkkkk.
+skkkkkkkkkkkk.
+jrkkkkkkkkkkk.
+jrkkkkkkkkkkk.
+.rrkkkkkkkkkk.
+..rkkkkkkkkk..
+..rskkkkkkkk..
+...rrkkkkkk...
+....rrrkkk....
+......rrr.....
+---
+..............
+..............
+..rkkkkkkkkk..
+.rkkkkkkkkkkk.
+rrkkkkkkkkkkk.
+rkkkkkkkkkkkk.
+rkkkkkkkkkkkk.
+skkkkkkkkkkkk.
+jskkkkkkkkkkk.
+jrkkkkkkkkkkk.
+.sskkkkkkkkkk.
+..rkkkkkkkkk..
+..rskkkkkkkk..
+...rrkkkkkk...
+....rrrkkk....
+......srr.....
+---
+..............
+..............
+..rkkkkkkkkk..
+.rkkkkkkkkkkk.
+rrkkkkkkkkkkk.
+skkkkkkkkkkkk.
+rkkkkkkkkkkkk.
+rkkkkkkkkkkkk.
+jskkkkkkkkkkk.
+jrkkkkkkkkkkk.
+.sskkkkkkkkkk.
 ..rkkkkkkkkk..
 ..srkkkkkkkk..
-...rrkkkkkk...
-....srrkkk....
+...rskkkkkk...
+....rsskkk....
+......sss.....
+---
+..............
+..............
+..rkkkkkkkkk..
+.rkkkkkkkkkkk.
+sskkkkkkkkkkk.
+skkkkkkkkkkkk.
+skkkkkkkkkkkk.
+rkkkkkkkkkkkk.
+jrkkkkkkkkkkk.
+jskkkkkkkkkkk.
+.srkkkkkkkkkk.
+..skkkkkkkkk..
+..srkkkkkkkk..
+...sskkkkkk...
+....ssskkk....
+......sss.....
+---
+..............
+..............
+..rkkkkkkkkk..
+.rkkkkkkkkkkk.
+sskkkkkkkkkkk.
+skkkkkkkkkkkk.
+skkkkkkkkkkkk.
+rkkkkkkkkkkkk.
+jrkkkkkkkkkkk.
+jskkkkkkkkkkk.
+.rrkkkkkkkkkk.
+..skkkkkkkkk..
+..rrkkkkkkkk..
+...srkkkkkk...
+....ssrkkk....
 ......rrs.....
 ---
 ..............
 ..............
-...kkkkkkkkk..
+..rkkkkkkkkk..
+.rkkkkkkkkkkk.
+srkkkkkkkkkkk.
+rkkkkkkkkkkkk.
+skkkkkkkkkkkk.
+rkkkkkkkkkkkk.
+jrkkkkkkkkkkk.
+jskkkkkkkkkkk.
+.rrkkkkkkkkkk.
+..rkkkkkkkkk..
+..rrkkkkkkkk..
+...srkkkkkk...
+....rrrkkk....
+......rrr.....
+---
+..............
+..............
+..skkkkkkkkk..
 .skkkkkkkkkkk.
 rrkkkkkkkkkkk.
 rkkkkkkkkkkkk.
@@ -67,13 +567,15 @@ rkkkkkkkkkkkk.
 rkkkkkkkkkkkk.
 jskkkkkkkkkkk.
 jrkkkkkkkkkkk.
-.rrkkkkkkkkkk.
+.rskkkkkkkkkk.
 ..rkkkkkkkkk..
-..rrkkkkkkkk..
-...srkkkkkk...
+..srkkkkkkkk..
+...rrkkkkkk...
 ....rrrkkk....
-......srr.....
+......rsr.....
 
+# The face is 10 pixels wide: brows in the first three rows, eyes in the next three, then
+# the mouth. `eyes` above is the same set cut off after the eyes.
 [face jane neutral]
 ..........
 ..........
