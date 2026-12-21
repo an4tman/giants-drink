@@ -218,8 +218,9 @@ tells her to read the first commands as evidence of confident or tentative play.
   third, scan (all of her, lines still rolling) at her fourth, full (14x19 pixels, 14x10
   cells) at her sixth. The four in between were made from `full` by thinning, dimming and
   interlacing it, so they must be redone if its outline changes.
-- The projection gives out below her shoulders: one line as wide as they are shimmers and
-  a row of dither under it drifts and fades, so she has no hard bottom edge.
+- The projection gives out below her shoulders: one line as wide as they are flickers
+  between bright and dim, and specks come and go in a row under it, each at its own pace,
+  so she has no hard bottom edge and nothing in the fade marches in step.
 - Two ways of thinking. While a turn is being worked out she glances aside and three dots
   light beside her. While the slower model works out a design in the background she glows
   and dims and three motes circle her head (`d` in the gallery). That lasts about a minute
