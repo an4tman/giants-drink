@@ -226,6 +226,12 @@ tells her to read the first commands as evidence of confident or tentative play.
   and dims and three motes circle her head (`d` in the gallery). That lasts about a minute
   and she takes turns meanwhile, so the motes go on through her thinking and speaking; her
   eyes shut only when she is doing neither, and the ring draws in to clear the bubble.
+- The sprite format can do partial transparency: a palette colour may carry an alpha
+  (`#rrggbbaa`), and a form may set `opacity` and rolling `scanlines`. A faint pixel is mixed
+  with the colour of the cell behind it; where that cell has only the terminal's default
+  colours, an assumed dark background stands in, since the real one cannot be read. In a
+  face patch `_` clears a pixel. The built-in portrait uses none of this yet; the candidate
+  in `assets/candidates/face.sprites` (Jane as eyes, brows and a mouth alone) uses all of it.
 - The bubble is a slate panel with half-cell margins, quarter-block corners, a drop shadow,
   a thin bar in the mood's tint and a wedge tail at her eyes. Backticks become amber code
   spans that are not broken across lines unless longer than one. Text is up to 40 wide.

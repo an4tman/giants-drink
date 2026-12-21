@@ -67,9 +67,24 @@ pub struct Image {
     pub width: u16,
     pub height: u16,
     pub px: Vec<Option<Rgb>>,
+    /// How solid each pixel is, 0 to 255; empty when every pixel is solid.
+    pub alpha: Vec<u8>,
 }
 
 impl Image {
+    /// A picture whose pixels are all solid.
+    pub fn solid(width: u16, height: u16, px: Vec<Option<Rgb>>) -> Image {
+        Image { width, height, px, alpha: Vec::new() }
+    }
+
+    /// How solid the pixel at (x, y) is, 0 to 255.
+    pub fn alpha_at(&self, x: i32, y: i32) -> u8 {
+        if x < 0 || y < 0 || x >= self.width as i32 || y >= self.height as i32 {
+            return 0;
+        }
+        self.alpha.get(y as usize * self.width as usize + x as usize).copied().unwrap_or(255)
+    }
+
     pub fn get(&self, x: i32, y: i32) -> Option<Rgb> {
         if x < 0 || y < 0 || x >= self.width as i32 || y >= self.height as i32 {
             return None;
@@ -101,6 +116,11 @@ pub struct Form {
     pub height: u16,
     /// The face set drawn on this form and where its patches go (top-left pixel).
     pub face: Option<(String, u16, u16)>,
+    /// How solid the whole form is, as a percentage.
+    pub opacity: u8,
+    /// If set, every other row is drawn at this percentage of its opacity, and the faint
+    /// rows move down one row each time the frame advances.
+    pub scanlines: Option<u8>,
 }
 
 /// A mood or overlay's colouring: the bubble's tint and palette keys it recolours.
@@ -113,6 +133,8 @@ struct Shade {
 #[derive(Clone, Debug)]
 pub struct SpriteSet {
     palette: HashMap<char, Rgb>,
+    /// Palette keys that are not solid, and how solid they are (0 to 255).
+    alphas: HashMap<char, u8>,
     shades: HashMap<String, Shade>,
     /// Patches by (face set, mood or overlay).
     faces: HashMap<(String, String), Grid>,
@@ -151,7 +173,21 @@ impl SpriteSet {
             palette.extend(shade.swaps.iter().map(|(k, v)| (*k, *v)));
         }
         let px = keys.iter().map(|k| k.and_then(|k| palette.get(&k).copied())).collect();
-        Image { width: form.width, height: form.height, px }
+        let step = tick / form.ticks;
+        let mut alpha: Vec<u8> = Vec::with_capacity(keys.len());
+        for (i, k) in keys.iter().enumerate() {
+            let row = (i / form.width.max(1) as usize) as u64;
+            let own = k.and_then(|k| self.alphas.get(&k).copied()).unwrap_or(255) as u32;
+            let line = match form.scanlines {
+                Some(faint) if (row + step) % 2 == 1 => faint as u32,
+                _ => 100,
+            };
+            alpha.push((own * form.opacity as u32 * line / 10_000) as u8);
+        }
+        if alpha.iter().all(|a| *a == 255) {
+            alpha.clear();
+        }
+        Image { width: form.width, height: form.height, px, alpha }
     }
 
     /// The form she has grown into after speaking `spoken` times.
@@ -159,6 +195,20 @@ impl SpriteSet {
         let reached = self.growth.iter().rev().find(|(_, after)| *after <= spoken);
         reached.or(self.growth.first()).map_or(0, |(form, _)| *form)
     }
+}
+
+/// A palette colour, which may end in two more hex digits for how solid it is.
+fn colour_and_alpha(token: &str) -> Result<(Rgb, u8)> {
+    if token.len() == 9 && token.is_ascii() {
+        let alpha = u8::from_str_radix(&token[7..], 16);
+        let alpha = alpha.map_err(|_| anyhow!("colour must look like #78dcff or #78dcff80, got '{token}'"))?;
+        return Ok((colour(&token[..7])?, alpha));
+    }
+    Ok((colour(token)?, 255))
+}
+
+fn percent(token: &str) -> Option<u8> {
+    token.parse::<u8>().ok().filter(|n| *n <= 100)
 }
 
 fn colour(token: &str) -> Result<Rgb> {
@@ -220,11 +270,14 @@ struct RawForm {
     line: usize,
     ticks: u64,
     face: Option<(String, u16, u16)>,
+    opacity: u8,
+    scanlines: Option<u8>,
     frames: Vec<RawGrid>,
 }
 
 pub fn parse(text: &str) -> Result<SpriteSet> {
     let mut palette = HashMap::new();
+    let mut alphas = HashMap::new();
     let mut shades = HashMap::new();
     let mut growth_names: Vec<(String, u32, usize)> = Vec::new();
     let mut forms_raw: Vec<RawForm> = Vec::new();
@@ -249,7 +302,15 @@ pub fn parse(text: &str) -> Result<SpriteSet> {
                         bail!("{}: form '{name}' is defined twice", at());
                     }
                     let frames = vec![RawGrid::default()];
-                    forms_raw.push(RawForm { name: name.into(), line: number, ticks: 6, face: None, frames });
+                    forms_raw.push(RawForm {
+                        name: name.into(),
+                        line: number,
+                        ticks: 6,
+                        face: None,
+                        opacity: 100,
+                        scanlines: None,
+                        frames,
+                    });
                     Section::Form
                 }
                 ["face", set, name] => {
@@ -274,7 +335,11 @@ pub fn parse(text: &str) -> Result<SpriteSet> {
                 let k = single_char(tokens[0]).filter(|k| key(*k).is_some() && !"#[_".contains(*k));
                 let k = k.ok_or_else(|| anyhow!("{}: a palette key is one character, not '.', '_', '#' or '['", at()))?;
                 let c = tokens.get(1).ok_or_else(|| anyhow!("{}: expected 'key colour'", at()))?;
-                palette.insert(k, colour(c).with_context(at)?);
+                let (rgb, alpha) = colour_and_alpha(c).with_context(at)?;
+                palette.insert(k, rgb);
+                if alpha < 255 {
+                    alphas.insert(k, alpha);
+                }
             }
             Section::Moods => {
                 let name = tokens[0];
@@ -292,6 +357,10 @@ pub fn parse(text: &str) -> Result<SpriteSet> {
                 let form = forms_raw.last_mut().expect("a form is open");
                 match tokens[..] {
                     ["ticks", n] => form.ticks = n.parse::<u64>().ok().filter(|n| *n > 0).with_context(at)?,
+                    ["opacity", n] => form.opacity = percent(n).with_context(|| format!("{}: opacity is 0 to 100", at()))?,
+                    ["scanlines", n] => {
+                        form.scanlines = Some(percent(n).with_context(|| format!("{}: scanlines is 0 to 100", at()))?)
+                    }
                     ["face", set, x, y] => {
                         let (x, y) = x.parse().ok().zip(y.parse().ok()).with_context(|| {
                             format!("{}: expected 'face set x y' with pixel numbers", at())
@@ -355,7 +424,16 @@ pub fn parse(text: &str) -> Result<SpriteSet> {
                 }
             }
         }
-        forms.push(Form { name: raw.name, ticks: raw.ticks, frames, width, height, face: raw.face });
+        forms.push(Form {
+            name: raw.name,
+            ticks: raw.ticks,
+            frames,
+            width,
+            height,
+            face: raw.face,
+            opacity: raw.opacity,
+            scanlines: raw.scanlines,
+        });
     }
     if forms.is_empty() {
         bail!("no [form ...] sections");
@@ -372,7 +450,7 @@ pub fn parse(text: &str) -> Result<SpriteSet> {
     if growth.windows(2).any(|pair| pair[0].1 >= pair[1].1) {
         bail!("[growth] counts must rise");
     }
-    Ok(SpriteSet { palette, shades, faces, forms, growth })
+    Ok(SpriteSet { palette, alphas, shades, faces, forms, growth })
 }
 
 /// Load the sprites and say where they came from: the file named by
@@ -477,6 +555,14 @@ a.
         assert_eq!(alarmed.get(1, 0), Some((255, 255, 255)));
         assert_eq!(set.tint("alarmed", Some("blink")), (0x55, 0x55, 0x55));
         assert_eq!(set.tint("alarmed", Some("thinking")), (0x99, 0x99, 0x99));
+        // A palette colour can be partly see-through, and a form can be faint or lined.
+        let faint = SMALL.replace("a #ff0000", "a #ff000080").replace("ticks 2", "ticks 2\nopacity 50\nscanlines 50");
+        let set = parse(&faint).unwrap();
+        let image = set.picture(&set.forms[0], 0, "neutral", None);
+        assert_eq!((image.alpha_at(1, 0), image.alpha_at(1, 1), image.alpha_at(0, 1)), (64, 63, 32));
+        // The faint rows move down a row when the frame advances.
+        assert_eq!(set.picture(&set.forms[0], 2, "neutral", None).alpha_at(1, 0), 32);
+        assert_eq!(neutral.alpha_at(1, 0), 255);
         // '_' in a patch clears the pixel, so an overlay can take away what a mood drew.
         let set = parse(&SMALL.replace("[face f blink]\na.", "[face f blink]\n_.")).unwrap();
         let cleared = set.picture(&set.forms[0], 0, "curious", Some("blink"));

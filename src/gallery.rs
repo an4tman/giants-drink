@@ -342,14 +342,14 @@ mod tests {
 
         // The sheet, tall enough for every form.
         let height = set.forms.iter().map(|f| f.height.div_ceil(2) + 4).sum::<u16>() + 2;
-        let area = Rect::new(0, 0, 150, height);
+        let area = Rect::new(0, 0, 176, height);
         let mut buf = Buffer::empty(area);
         draw_sheet(&mut buf, area, &set, 0, 0);
         save("sheet", &buf);
 
         // Each growth stage, and each candidate, over shell output in two animation frames.
         let area = Rect::new(0, 0, 100, 24);
-        let wide = Rect::new(0, 0, 130, 24);
+        let wide = Rect::new(0, 0, 150, 24);
         let mut buf = shell_screen(wide);
         let mut x = 2;
         for form in &set.forms {

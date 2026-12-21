@@ -7,14 +7,18 @@
 #
 # [palette]       key colour. A key is one character; '.' and ' ' are always see-through,
 #                 and '#', '[' and '_' can't be keys ('#' and '[' start comments and sections).
+#                 Two more hex digits make a colour partly see-through (#f4fcff80 is half
+#                 solid): it is mixed with the colour of the terminal cell behind it.
 # [moods]         name tint [key=colour ...]. The five moods (neutral curious amused smug
 #                 alarmed) and three overlays (blink, thinking, deep). The tint colours her bubble's
 #                 accent bar; key=colour recolours palette keys while the mood is on. An
 #                 overlay's '=' keeps the mood's tint.
 # [growth]        form count: the form she takes once she has spoken that many lines.
 # [form NAME]     'ticks N' (screen ticks per frame, 20 to a second), optionally
-#                 'face SET X Y' (wear face set SET with its top-left at pixel X,Y), then
-#                 rows of pixels. Frames are separated by a line of '---'.
+#                 'face SET X Y' (wear face set SET with its top-left at pixel X,Y),
+#                 'opacity N' (the whole form N percent solid) and 'scanlines N' (every
+#                 other row N percent as solid as the rest; the faint rows move down a row
+#                 each frame), then rows of pixels. Frames are separated by a line of '---'.
 # [face SET MOOD] A patch laid over every form that wears SET: one for each mood, and
 #                 optionally blink, thinking and deep, which go over the mood's patch. In a patch
 #                 '.' keeps whatever is underneath, so a blink only redraws the eyes, and

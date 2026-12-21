@@ -189,6 +189,20 @@ fn seen_background(cell: &Cell) -> (Color, bool) {
     if cell.modifier.contains(Modifier::REVERSED) { (cell.fg, true) } else { (cell.bg, false) }
 }
 
+/// What a terminal shows where a cell has no colour of its own. A partly see-through pixel
+/// is mixed with these, since the terminal's real colours cannot be read.
+const TERMINAL_BACKGROUND: Rgb = (16, 18, 22);
+const TERMINAL_TEXT: Rgb = (204, 204, 204);
+
+/// The colour behind a cell's glyph as an actual colour, for mixing a faint pixel into.
+fn seen_colour(cell: &Cell) -> Rgb {
+    match seen_background(cell) {
+        (Color::Rgb(r, g, b), _) => (r, g, b),
+        (_, true) => TERMINAL_TEXT,
+        (_, false) => TERMINAL_BACKGROUND,
+    }
+}
+
 /// Draw `glyph` in `ink` over a cell, keeping the cell's visible background for the rest of
 /// it. The cell's own character is lost. A reversed cell stays reversed, with the ink in its
 /// background slot, so even a default colour underneath survives exactly.
@@ -232,10 +246,16 @@ pub fn draw_image(buf: &mut Buffer, clip: Rect, image: &Image, x: i32, py: i32) 
             if cx < clip.x as i32 || cy < clip.y as i32 || cx >= clip.right() as i32 || cy >= clip.bottom() as i32 {
                 continue;
             }
-            let top = image.get(dx, row * 2 - py);
-            let bottom = image.get(dx, row * 2 + 1 - py);
             if let Some(cell) = buf.cell_mut((cx as u16, cy as u16)) {
-                paint_cell(cell, top, bottom);
+                // A pixel that is not solid is mixed with what the cell shows behind it.
+                let under = seen_colour(cell);
+                let pixel = |y: i32| match (image.get(dx, y), image.alpha_at(dx, y)) {
+                    (_, 0) => None,
+                    (Some(colour), 255) => Some(colour),
+                    (Some(colour), alpha) => Some(mix(under, colour, alpha as f32 / 255.0)),
+                    (None, _) => None,
+                };
+                paint_cell(cell, pixel(row * 2 - py), pixel(row * 2 + 1 - py));
             }
         }
     }
@@ -465,7 +485,7 @@ impl Avatar {
                 let x = (cx + rx * angle.cos()).round() as i32;
                 let y = (cy + ry * angle.sin() - tilt * angle.cos()).round() as i32;
                 let colour = if trail == 0 { mix(tint, (255, 255, 255), 0.5) } else { mix(tint, (0, 0, 0), fade) };
-                draw_image(buf, area, &Image { width: 1, height: 1, px: vec![Some(colour)] }, x, y);
+                draw_image(buf, area, &Image::solid(1, 1, vec![Some(colour)]), x, y);
             }
         }
     }
@@ -727,7 +747,7 @@ impl Avatar {
             let lit = (self.tick / 5 % 4) as usize;
             let dim = mix(tint, (0, 0, 0), 0.55);
             let px = (0..5).map(|i| (i % 2 == 0).then(|| if i / 2 < lit { tint } else { dim })).collect();
-            let dots = Image { width: 5, height: 1, px };
+            let dots = Image::solid(5, 1, px);
             let left = if x0 + w + 6 <= area.right() { x0 as i32 + w as i32 + 1 } else { x0 as i32 - 6 };
             draw_image(buf, area, &dots, left, py0 + 2);
         }
@@ -816,7 +836,7 @@ mod tests {
     fn see_through_halves_show_the_background_underneath() {
         let mut buf = backdrop();
         let px = vec![Some(RED), Some(RED), None, None, Some(RED), None, Some(RED), None];
-        let image = Image { width: 4, height: 2, px };
+        let image = Image::solid(4, 2, px);
         draw_image(&mut buf, SMALL, &image, 0, 0);
         // Both halves opaque: upper half block with a colour for each half.
         let both = buf.cell((0, 0)).unwrap();
@@ -836,7 +856,7 @@ mod tests {
     #[test]
     fn odd_pixel_rows_straddle_cells() {
         let mut buf = backdrop();
-        let image = Image { width: 1, height: 2, px: vec![Some(RED), Some((0, 255, 0))] };
+        let image = Image::solid(1, 2, vec![Some(RED), Some((0, 255, 0))]);
         draw_image(&mut buf, SMALL, &image, 0, 1);
         let first = buf.cell((0, 0)).unwrap();
         assert_eq!((first.symbol(), first.fg, first.bg), ("▄", rgb(RED), Color::Blue));
