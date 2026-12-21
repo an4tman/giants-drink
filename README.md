@@ -9,7 +9,7 @@ This is a spike: it proves the stack, not the game.
 ## Run
 
 ```sh
-docker build -t giants-drink-world world   # once
+docker build -t giants-drink-world world && docker build --target blank -t giants-drink-world:blank world   # once
 ant auth login                             # or set ANTHROPIC_API_KEY
 cargo run
 ```
@@ -22,7 +22,13 @@ cargo run
 - `GIANTS_DRINK_IMAGE` picks the container image (default `giants-drink-world`).
 - `GIANTS_DRINK_MODEL` picks the model (default `claude-opus-5-5`).
 - `GIANTS_DRINK_DESIGN_MODEL` picks the model for the `design` tool, the slower high-effort call that plans each challenge (default: the same model).
-- The second line of the login is written by the model for each run; without credentials the machine picks one from a fixed list.
+- Each run plays in a scene written for it alone: at startup the model writes a premise, a login
+  notice and a build script, and the game plants them in a blank machine (`giants-drink-world:blank`,
+  or `GIANTS_DRINK_BLANK_IMAGE`) before the prompt appears. Past premises are kept in
+  `premises.log` beside the runs so that they are not repeated.
+- `GIANTS_DRINK_SCENE=stock` uses the hand-made scene in the default image instead; so does a run
+  with no credentials or with Jane off. `GIANTS_DRINK_SCENE_EFFORT` (`low`, `medium`, `high`;
+  default `low`) trades a longer start for a more worked-out scene.
 - `cargo run -- gallery` shows Jane's sprites and movement with no container and no API use.
 - Sprites are read from `GIANTS_DRINK_SPRITES`, else `assets/jane.sprites` in the current
   directory, else the copy built into the program. They are half-block pixel art (two

@@ -1,0 +1,12 @@
+#!/bin/sh
+# What this machine does before anyone sits down: wait for its scene to be built.
+# The game creates /run/outpost-ready when the scene is in place. Two minutes at most,
+# so a game that has gone away does not leave a machine waiting for ever.
+if [ -n "$OUTPOST_WAIT" ]; then
+    n=0
+    while [ ! -e /run/outpost-ready ] && [ "$n" -lt 1200 ]; do
+        sleep 0.1
+        n=$((n + 1))
+    done
+fi
+exec "$@"

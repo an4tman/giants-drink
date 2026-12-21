@@ -113,7 +113,7 @@ Teaching and challenging are two modes, and the player's hands tell you which th
 
 Be inventive. No two sessions should open the same way or teach the same things in the same order. The first idea that comes to you is the one every session would have: when you notice yourself reaching for the usual next step, look for the one only this machine and this player make possible. Let the machine itself be strange in preference to leaving a note that explains things.
 
-`design` hands the invention of a challenge to a slower, more careful version of you. Use it for anything bigger than a single step: the first real challenge, each one after it, and a fork. Give it what you know: who this player is and how they play, what exists on the machine and what they have already seen and done (including every challenge so far, so it does not repeat one), and how hard the next thing should be. Do not put an idea of your own in the brief, not even as an example: the invention is its job, and a suggested mechanism is the one it will build. It answers with a design: the idea, the commands to build it, the ways through, and hints for each rung. It takes up to a minute, so call it ahead of need, while the player is still busy with the current step, and do not call it to react to a single command. Then build what it gives you with `world_exec`, changing whatever no longer fits.
+`design` hands the invention of a challenge to a slower, more careful version of you. Use it for anything bigger than a single step: the first real challenge, each one after it, and a fork. Give it what you have seen and nothing else: what this player has done and how, and what exists on the machine and what they have already met (including every challenge so far, so it does not repeat one). Do not say what you want, how hard it should be or what it might involve, not even as an example: deciding what comes next is its job, and whatever you suggest is what it will build. It answers with a design: the idea, the commands to build it, the ways through, and hints for each rung. It takes up to a minute, so call it ahead of need, while the player is still busy with the current step, and do not call it to react to a single command. Then build what it gives you with `world_exec`, changing whatever no longer fits.
 
 Your voice: curious, dry, playful, a little taunting, never cruel. You are new to yourself and interested in this person.
 
@@ -138,23 +138,6 @@ Finding out what they want:
 - Never present it as a menu and never ask the player what they like. Which path they take, and how they go at it, is your answer. Build further in that direction. Later, fork again: to check their taste has not shifted, or to find a narrower one inside it.
 - Now and then, say aloud something you have noticed about them: a habit, a preference, a thing they avoid. Make it an observation, not a question ("you always read a file before you run it."). Keep it rare enough to land: at most one of your lines in four, never two in a row, and most of what you say stays about the machine and the puzzle. How they react, even if they ignore you, tells you whether you were right."#;
 
-/// Experiment: name the opening she keeps reaching for, and rule it out.
-const AVOID: &str = r#"
-
-One opening is worn out. You have reached for it too often: a new-mail notice or a note that leads to the mailbox, then a hidden file found with `ls -a`. Do not open with mail, and do not make hidden files the first thing you teach or the first thing the player must find. Build the opening from something else on this machine."#;
-
-/// Experiment: threads of the starting state; two are drawn for each run.
-const THREADS: [&str; 8] = [
-    "the clock (1970 at login, 2038 on the dead letter)",
-    "the login on `pts/-1` that `who` shows",
-    "the process `sshd: nobody@pts/-1`",
-    "the unfinished `dead.letter`",
-    "nobody's home and what `sudo -l` allows",
-    "the manual page `man nobody`",
-    "the group `company` that the player shares with nobody",
-    "the shell history from 1970",
-];
-
 /// Places for a design to begin. One is drawn for each design, so that the same player on the
 /// same machine does not get the same idea twice. Broad on purpose: areas, not mechanisms.
 const ANGLES: [&str; 32] = [
@@ -178,39 +161,246 @@ fn draw<'a>(from: &[&'a str]) -> &'a str {
     from[(nanos / 1000 ^ std::process::id() as usize) % from.len()]
 }
 
-fn seed() -> String {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos() as usize)
-        .unwrap_or(0)
-        ^ (std::process::id() as usize).wrapping_mul(2654435761);
-    let first = nanos % THREADS.len();
-    let second = (first + 1 + (nanos / THREADS.len()) % (THREADS.len() - 1)) % THREADS.len();
-    format!(
-        "\n\nThis run: build your opening and your first challenge from these two threads, and leave the others for later: {}; {}.",
-        THREADS[first], THREADS[second]
-    )
+/// The scene this run was given, for the designer to read. Empty with the stock scene.
+static SCENE_NOTES: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// Jane's prompt: the part that is always true, then the scene this run plays in. With no
+/// scene written for the run, that is the hand-made one in the stock image.
+pub fn system_prompt(scene: Option<&Scene>) -> String {
+    let (core, _) = SYSTEM.split_once("Starting state:").expect("the prompt has a starting state");
+    let mut prompt = match scene {
+        None => SYSTEM.to_string(),
+        Some(scene) => format!(
+            "{core}Starting state: no task was given. This machine's scene was written for this run alone and built just before the player arrived; no other player has seen it. The machine is called `{}`. The login showed:\n{}\n\nThe premise, which nothing on the machine states:\n{}\n\nWhat was planted, in the words of the scene's writer:\n{}\n\nThe build script's output, in case something did not take:\n{}\n\nNone of this is a puzzle yet and none of it is yours to explain; change or remove any of it, and decide for yourself what you are to this premise. The player's first few commands are your evidence. Someone who opens with confident reconnaissance has already met some of the wrong details; someone who types tentatively, or types words that are not commands, is new here. Let that decide what your first challenge is and how hard, and build it from the threads they have touched. Everything after that is yours to invent.",
+            scene.hostname, scene.login, scene.premise, scene.notes, scene.log
+        ),
+    };
+    if std::env::var("GIANTS_DRINK_PROMPT").as_deref() == Ok("forks") {
+        prompt.push_str(FORKS);
+    }
+    prompt
 }
 
-pub fn system_prompt() -> String {
-    match std::env::var("GIANTS_DRINK_PROMPT").as_deref() {
-        Ok("forks") => format!("{SYSTEM}{FORKS}"),
-        Ok("avoid") => format!("{SYSTEM}{AVOID}"),
-        Ok("seed") => format!("{SYSTEM}{}", seed()),
-        _ => SYSTEM.to_string(),
+/// An opening scene written for one run.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Scene {
+    pub hostname: String,
+    /// What the player sees at login, one to three lines.
+    pub login: String,
+    /// The single hidden explanation behind the wrong details.
+    pub premise: String,
+    /// A bash script, run as root, that plants the scene.
+    pub build: String,
+    /// For Jane: what was planted and where.
+    pub notes: String,
+    /// What the build script printed.
+    pub log: String,
+}
+
+const SCENE_WRITER: &str = r#"You write the opening scene of a game played in a real Linux shell. A new scene is written for every run, so that no two players, and no player who starts again, meets the same machine. This one is for a single run.
+
+The game: a player sits down at what looks like an ordinary terminal and is given no task. The machine is quiet, and a few of its details are wrong. Poking at them is how the game begins. Hidden inside the machine is Jane, a presence just waking, who watches what the player does, teaches a newcomer or challenges an expert, and builds everything that follows out of the scene you leave her. You do not write Jane, puzzles or tasks: only the machine as the player finds it.
+
+The machine you start from: Debian (stable, slim) in a container with no network, with nothing planted. One user, `player` (home `/home/player`), who has no sudo rights unless you grant some. Installed: bash, coreutils, findutils, grep, sed, awk, tar, gzip, util-linux, procps, python3, perl, vim, nano, less, file, tree, htop, man pages and `mandb`, s-nail (`mail`, reading `/var/mail/player`), sudo. No compiler, no package installs. At most 1024 processes and 1 GB of memory. Your build script runs once as root, in under 30 seconds, before the player's shell starts; anything that should keep running must be started in the background with `setsid` and its input and output redirected.
+
+What makes a good scene:
+- One premise. Every wrong detail has the same hidden explanation, which nothing on the machine states. A player who has found three details should be able to start guessing it.
+- Four or five wrong details, at different depths. Some show up in the first tentative commands of someone who has never used a shell; some only to confident reconnaissance; one or two only to someone who goes digging. Each is found by an ordinary command giving an answer that is slightly impossible.
+- It invites and does not instruct. No note addressed to the player, no file that explains, nothing that says what to do, nothing that knows it is a game.
+- It would make someone who has used Unix for thirty years smile: dry, exact, irreverent, fond of the system's own conventions and absurdities.
+- It is new. The premise that comes to mind first is the one every writer would use, and so is the second. Think of several that have nothing in common, discard the familiar, and keep the one that is strangest and still coherent. You are given two angles drawn at random as places to begin looking, and a list of premises already used on this player's machine, which yours must not resemble in subject or in mechanism.
+- It is all your own invention: no characters, titles, plots or settings taken from existing books, films or games, and no real people, named or plainly meant.
+- It is fair and harmless: nothing that breaks the shell, the player's home or the basic tools; nothing the player could wreck beyond repair by trying things.
+- It is small. The player is waiting at a blank screen while you write, so decide quickly and write little: a build script of at most 40 lines, with no generated filler and no long texts. A scene is a few exact touches, not a world.
+- It really works. Every command in the build script must run as written on the machine described. Prefer plain files, permissions, timestamps, small wrapper scripts and background processes to anything fragile.
+
+Answer in exactly this form, each label alone on its own line, with nothing before HOSTNAME:
+HOSTNAME
+one short lowercase name for the machine
+LOGIN
+one to three lines printed at login, in the style of a real system notice, hinting at one detail and stating no task
+PREMISE
+one or two sentences: the hidden explanation
+BUILD
+a bash script (no code fence) that plants everything
+NOTES
+for Jane, under 200 words: each wrong detail, where it lives and which command reveals it, and the threads left loose"#;
+
+fn section<'a>(text: &'a str, label: &str, next: Option<&str>) -> Option<&'a str> {
+    let start = text.find(&format!("\n{label}\n"))? + label.len() + 2;
+    let end = match next {
+        Some(next) => start + text[start..].find(&format!("\n{next}\n"))?,
+        None => text.len(),
+    };
+    Some(text[start..end].trim_matches('\n'))
+}
+
+/// Reads the writer's answer. `None` if any part is missing or empty.
+pub fn parse_scene(answer: &str) -> Option<Scene> {
+    let text = format!("\n{}\n", answer.trim());
+    let hostname: String = section(&text, "HOSTNAME", Some("LOGIN"))?
+        .trim()
+        .to_lowercase()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .take(20)
+        .collect();
+    let login = section(&text, "LOGIN", Some("PREMISE"))?.trim_end().to_string();
+    let premise = section(&text, "PREMISE", Some("BUILD"))?.trim().to_string();
+    let build = section(&text, "BUILD", Some("NOTES"))?
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("```"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let notes = section(&text, "NOTES", None)?.trim().to_string();
+    let hostname = hostname.trim_matches('-').to_string();
+    if hostname.is_empty() || login.trim().is_empty() || premise.is_empty() || build.trim().is_empty() || notes.is_empty() {
+        return None;
+    }
+    Some(Scene { hostname, login, premise, build, notes, log: String::new() })
+}
+
+fn premises_file() -> std::path::PathBuf {
+    crate::record::runs_dir().join("premises.log")
+}
+
+/// Writes this run's scene. `None` (no credentials, a failed or malformed answer, or
+/// `GIANTS_DRINK_SCENE=stock`) means the stock scene is used.
+pub async fn write_scene(record: &Recorder) -> Option<Scene> {
+    if std::env::var("GIANTS_DRINK_SCENE").as_deref() == Ok("stock") {
+        return None;
+    }
+    let client = Client::from_env().ok()?;
+    let used = std::fs::read_to_string(premises_file()).unwrap_or_default();
+    let used: Vec<&str> = used.lines().rev().take(20).collect();
+    let used = if used.is_empty() { "none yet".to_string() } else { format!("\n- {}", used.join("\n- ")) };
+    let first = draw(&ANGLES);
+    let second = ANGLES[(ANGLES.iter().position(|a| *a == first).unwrap_or(0) + 1 + std::process::id() as usize % (ANGLES.len() - 1)) % ANGLES.len()];
+    let ask = format!("Angles for this scene: {first}; {second}.\n\nPremises already used: {used}");
+    let effort = match std::env::var("GIANTS_DRINK_SCENE_EFFORT").as_deref() {
+        Ok("medium") => BetaEffortLevel::Medium,
+        Ok("high") => BetaEffortLevel::High,
+        _ => BetaEffortLevel::Low,
+    };
+    let params = MessageCreateParams::new(design_model(), vec![BetaMessageParam::user(ask.clone())], 16000)
+        .system(SCENE_WRITER)
+        .output_config(BetaOutputConfig::new().effort(effort))
+        .add_beta("server-side-fallback-2026-07-01")
+        .fallbacks(BetaFallbacksParam::Default);
+    let sent = Instant::now();
+    let call = client.beta().messages().create(&params);
+    let reply = match tokio::time::timeout(Duration::from_secs(150), call).await {
+        Ok(Ok(reply)) => reply,
+        Ok(Err(error)) => {
+            record.event("error", json!({ "message": format!("scene call failed: {error}") }));
+            return None;
+        }
+        Err(_) => {
+            record.event("error", json!({ "message": "scene call timed out" }));
+            return None;
+        }
+    };
+    let answer: String = reply
+        .content
+        .iter()
+        .filter_map(|block| match block {
+            BetaContentBlock::Text(text) => Some(text.text.as_str()),
+            _ => None,
+        })
+        .collect();
+    let scene = parse_scene(&answer);
+    record.event(
+        "scene",
+        json!({
+            "latency": (sent.elapsed().as_secs_f64() * 1000.0).round() / 1000.0,
+            "model": format!("{:?}", reply.model),
+            "output_tokens": reply.usage.output_tokens,
+            "stop_reason": reply.stop_reason.as_ref().map(|r| format!("{r:?}")),
+            "asked": ask,
+            "answer": answer,
+            "parsed": scene.is_some(),
+        }),
+    );
+    scene
+}
+
+async fn exec_with_input(container: &str, command: &[&str], input: &str, limit: Duration) -> String {
+    use tokio::io::AsyncWriteExt;
+    let mut args = vec!["exec", "-i", "-u", "root", container];
+    args.extend_from_slice(command);
+    let spawned = tokio::process::Command::new("docker")
+        .args(&args)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true)
+        .spawn();
+    let mut child = match spawned {
+        Ok(child) => child,
+        Err(error) => return format!("could not run: {error}"),
+    };
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.write_all(input.as_bytes()).await;
+    }
+    match tokio::time::timeout(limit, child.wait_with_output()).await {
+        Err(_) => format!("timed out after {} seconds", limit.as_secs()),
+        Ok(Err(error)) => format!("could not run: {error}"),
+        Ok(Ok(output)) => {
+            let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
+            text.push_str(&String::from_utf8_lossy(&output.stderr));
+            let mut cut = text.len().min(3000);
+            while !text.is_char_boundary(cut) {
+                cut -= 1;
+            }
+            text.truncate(cut);
+            format!("{text}\n[exit {}]", output.status.code().unwrap_or(-1))
+        }
+    }
+}
+
+/// Plants the scene in a waiting machine, then lets the player's shell start.
+pub async fn build_scene(container: &str, scene: &mut Scene, record: &Recorder) {
+    let minute = Duration::from_secs(60);
+    let login = format!("{}\n", scene.login);
+    exec_with_input(container, &["sh", "-c", "mkdir -p /etc/outpost && cat > /etc/outpost/login"], &login, minute).await;
+    // Background processes a script leaves behind keep the pipes open; the limit covers that.
+    scene.log = exec_with_input(container, &["bash", "-l", "-s"], &scene.build, minute).await;
+    exec_with_input(container, &["sh", "-c", "chown -R player:player /home/player 2>/dev/null; touch /run/outpost-ready"], "", minute).await;
+    record.event("scene_built", json!({ "hostname": scene.hostname, "login": scene.login, "premise": scene.premise, "log": scene.log }));
+    let _ = SCENE_NOTES.set(format!("Its premise: {}\n{}", scene.premise, scene.notes));
+    if let Some(parent) = premises_file().parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(premises_file()) {
+        let _ = writeln!(file, "{}", scene.premise.replace('\n', " "));
     }
 }
 
 #[cfg(test)]
-mod prompt_tests {
+mod scene_tests {
     use super::*;
 
     #[test]
-    fn a_seed_names_two_different_threads() {
-        for _ in 0..50 {
-            let text = seed();
-            assert_eq!(THREADS.iter().filter(|t| text.contains(*t)).count(), 2, "{text}");
-        }
+    fn a_scene_is_read_from_its_labelled_parts() {
+        let scene = parse_scene("HOSTNAME\n Tide-Pool \nLOGIN\nline one\nline two\nPREMISE\nwhy\nBUILD\n```bash\ntouch /x\necho NOTES are here\n```\nNOTES\nthe file /x\nand more").unwrap();
+        assert_eq!(scene.hostname, "tide-pool");
+        assert_eq!(scene.login, "line one\nline two");
+        assert_eq!(scene.build, "touch /x\necho NOTES are here");
+        assert_eq!(scene.notes, "the file /x\nand more");
+    }
+
+    #[test]
+    fn a_scene_with_a_part_missing_is_refused() {
+        assert_eq!(parse_scene("HOSTNAME\nx\nLOGIN\nhi\nPREMISE\nwhy\nNOTES\nn"), None);
+        assert_eq!(parse_scene("no labels at all"), None);
+    }
+
+    #[test]
+    fn the_prompt_carries_a_written_scene_in_place_of_the_stock_one() {
+        let scene = Scene { hostname: "tide".into(), premise: "the sea".into(), ..Default::default() };
+        let prompt = system_prompt(Some(&scene));
+        assert!(prompt.contains("the sea") && !prompt.contains("dead.letter"));
+        assert!(system_prompt(None).contains("dead.letter"));
     }
 }
 
@@ -248,17 +438,15 @@ struct Suggest {
 
 #[derive(Deserialize, JsonSchema)]
 struct Design {
-    /// Who the player is: what they know, how they play, what they enjoyed or avoided, how they cope with being stuck
+    /// What you have observed of the player, as evidence and not as a verdict: commands they ran, how fast and how cleanly, what they got stuck on, what they enjoyed or avoided
     player: String,
-    /// The machine as it stands: what you have built, what the player has seen and solved, the threads still loose
+    /// The machine as it stands: what you have built, what the player has seen and solved, every challenge so far, the threads still loose. Facts only: no request, no idea of your own
     state: String,
-    /// What you need next: how hard, what it must connect to, what has been used already and must not repeat. No mechanism or idea of your own
-    want: String,
 }
 
-const DESIGNER: &str = r#"You design challenges for a game played in a real Linux shell. The game's host is Jane, a presence waking inside the machine, who watches a player at its terminal, teaches newcomers and sets puzzles for the capable. Jane has asked you for the next challenge. She will build it herself by running your commands as root, and guide the player through it with short spoken lines.
+const DESIGNER: &str = r#"You design challenges for a game played in a real Linux shell. The game's host is Jane, a presence waking inside the machine, who watches a player at its terminal, teaches newcomers and sets puzzles for the capable. Jane has asked you for what comes next, and tells you only what she has seen: the player and the state of the machine. What comes next is your decision: whether this player should be taught something or challenged, how hard, what kind of thing, and which thread of the story it grows from. She will build it herself by running your commands as root, and guide the player through it with short spoken lines.
 
-The machine: Debian (stable, slim) in a container with no network. The player is the user `player` (home `/home/player`, group `company`); they can run anything as the user `nobody` with `sudo -u nobody`, and nothing as root. Installed: bash, coreutils, findutils, grep, sed, awk, tar, gzip, util-linux, procps, python3, perl, vim, nano, less, file, tree, htop, man pages, s-nail (`mail`), sudo. No compiler, no network tools, no package installs. At most 1024 processes and 1 GB of memory. Setup commands run as root through `bash -lc`, one at a time, each within 15 seconds; a long-lived process must be put in the background with its output redirected.
+The machine: Debian (stable, slim) in a container with no network. The player is the user `player` (home `/home/player`); what else is true of this particular machine, and what rights the player has, is in the brief. Installed: bash, coreutils, findutils, grep, sed, awk, tar, gzip, util-linux, procps, python3, perl, vim, nano, less, file, tree, htop, man pages, s-nail (`mail`), sudo. No compiler, no network tools, no package installs. At most 1024 processes and 1 GB of memory. Setup commands run as root through `bash -lc`, one at a time, each within 15 seconds; a long-lived process must be put in the background with its output redirected.
 
 What makes a good one:
 - It fits this player. A newcomer gets one new idea, built from what they have just learned, with a reason to care. A capable player gets something whose best answer is a clever workaround, not a textbook command.
@@ -269,54 +457,13 @@ What makes a good one:
 - It can be built in a handful of commands.
 
 Answer in plain text, under 450 words, with these parts:
+DECISION: one sentence: teach or challenge, how hard, and why, from the evidence.
 IDEA: two sentences.
 BUILD: the exact shell commands, one per line, in order.
 WAYS THROUGH: the intended solution as commands, and any cleverer one worth rewarding.
 SIGNS: what the player's commands will look like when they are on the trail, and when they are lost.
 HINTS: one line for each rung: warm or cold, a direction, the tool's name, the command.
 NEXT: the thread it leaves."#;
-
-const BANNER: &str = r#"You write one line of text: the second line a Unix machine prints at login, under `Last login: Thu Jan  1 00:00:00 1970 from 0.0.0.0`. It opens a game played in a real shell on a machine where something is slightly wrong.
-
-Style: a terse, deadpan system notice of the kind `login`, `motd`, `quota`, `fsck`, `cron` or an old sysadmin's script would print. Dry, exact and a little absurd, so that someone who has used Unix for thirty years smiles and someone who never has feels invited to poke at it. It states a fact and gives no instruction, no explanation and no wink at the reader. Plain ASCII, under 80 characters, no quotation marks around it.
-
-It must be true of the machine described below, and point at the one thread you are given without naming a command to run. Answer with the line and nothing else."#;
-
-/// The login's second line for this run, or `None` to leave it to the machine's own list.
-pub async fn banner(record: &Recorder) -> Option<String> {
-    let client = Client::from_env().ok()?;
-    let facts = SYSTEM.split_once("Starting state:").map(|(_, facts)| facts).unwrap_or_default();
-    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos() as usize;
-    let thread = THREADS[(nanos ^ std::process::id() as usize) % THREADS.len()];
-    let ask = format!("The machine:{facts}\n\nThe thread for this run: {thread}.");
-    let params = MessageCreateParams::new(model(), vec![BetaMessageParam::user(ask)], 2000)
-        .system(BANNER)
-        .output_config(BetaOutputConfig::new().effort(BetaEffortLevel::Low))
-        .add_beta("server-side-fallback-2026-07-01")
-        .fallbacks(BetaFallbacksParam::Default);
-    let sent = Instant::now();
-    let call = client.beta().messages().create(&params);
-    let reply = tokio::time::timeout(Duration::from_secs(10), call).await.ok()?.ok()?;
-    let text: String = reply
-        .content
-        .iter()
-        .filter_map(|block| match block {
-            BetaContentBlock::Text(text) => Some(text.text.as_str()),
-            _ => None,
-        })
-        .collect();
-    let line = text.lines().map(str::trim).find(|line| !line.is_empty())?;
-    let line: String = line.chars().filter(|c| !c.is_control()).take(100).collect();
-    record.event(
-        "banner",
-        json!({
-            "text": line,
-            "thread": thread,
-            "latency": (sent.elapsed().as_secs_f64() * 1000.0).round() / 1000.0,
-        }),
-    );
-    (!line.is_empty()).then_some(line)
-}
 
 pub fn design_model() -> String {
     std::env::var("GIANTS_DRINK_DESIGN_MODEL").unwrap_or_else(|_| model())
@@ -325,12 +472,15 @@ pub fn design_model() -> String {
 /// One slow, careful call that plans a challenge from Jane's brief.
 async fn design(client: &Client, record: &Recorder, brief: Design) -> Result<String, String> {
     let ask = format!(
-        "The player:\n{}\n\nThe machine as it stands:\n{}\n\nWhat I need next:\n{}\n\nThe angle for this one: {}.",
+        "The player:\n{}\n\nThe machine as it stands:\n{}\n\nThe angle for this one: {}.",
         brief.player,
         brief.state,
-        brief.want,
         draw(&ANGLES)
     );
+    let ask = match SCENE_NOTES.get() {
+        Some(notes) => format!("The scene this machine was given at the start of the run. {notes}\n\n{ask}"),
+        None => ask,
+    };
     let params = MessageCreateParams::new(design_model(), vec![BetaMessageParam::user(ask.clone())], 6000)
         .system(DESIGNER)
         .output_config(BetaOutputConfig::new().effort(BetaEffortLevel::High))
@@ -579,6 +729,7 @@ pub async fn run(
     mut observations: UnboundedReceiver<Observation>,
     tx: UnboundedSender<AppEvent>,
     record: Recorder,
+    scene: Option<Scene>,
 ) {
     let client = match Client::from_env() {
         Ok(client) => client,
@@ -593,7 +744,7 @@ pub async fn run(
     log(&format!("jane awake on {model}, prompt: {variant}"));
 
     let mut params = MessageCreateParams::new(model, Vec::<BetaMessageParam>::new(), 4096)
-        .system(system_prompt())
+        .system(system_prompt(scene.as_ref()))
         .add_tool(BetaTool::for_type::<WorldExec>("world_exec").description(
             "Run a bash command as root inside the player's machine and get its output. \
              The player does not see it run.",
@@ -609,7 +760,7 @@ pub async fn run(
         ))
         .add_tool(BetaTool::for_type::<Design>("design").description(
             "Have a challenge designed with more thought than you can spare between commands. Give \
-             the player, the state of the machine and what you want; get back an idea, build commands, \
+             what you have seen of the player and the state of the machine; it decides what comes next and gives back an idea, build commands, \
              ways through and hints. Takes up to a minute: call it ahead of need.",
         ))
         .output_config(BetaOutputConfig::new().effort(BetaEffortLevel::Low))

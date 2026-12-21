@@ -144,7 +144,7 @@ async fn main() -> Result<()> {
         Ok(End::ShellExited(Some(last_screen))) => {
             // The shell died straight away; show why (for example, the image is missing).
             eprintln!("{last_screen}");
-            eprintln!("\nThe shell exited at once. Build the world first: docker build -t {image} world");
+            eprintln!("\nThe shell exited at once. Build the world first: docker build -t {image} world && docker build --target blank -t {image}:blank world");
             std::process::exit(1);
         }
         Ok(_) => Ok(()),
@@ -205,12 +205,36 @@ enum End {
     ShellExited(Option<String>),
 }
 
-/// What the screen shows while the run's first line is being written: an old-fashioned
+/// Runs `work` while the screen shows a connection being made.
+async fn connecting_while<T>(
+    terminal: &mut ratatui::DefaultTerminal,
+    began: Instant,
+    work: impl std::future::Future<Output = T>,
+) -> Result<T> {
+    tokio::pin!(work);
+    let mut tick = tokio::time::interval(Duration::from_millis(80));
+    loop {
+        tokio::select! {
+            done = &mut work => return Ok(done),
+            _ = tick.tick() => {
+                let lines = connecting(began.elapsed());
+                terminal.draw(|frame| {
+                    let area = frame.area();
+                    for (row, line) in lines.iter().enumerate().take(area.height as usize) {
+                        frame.buffer_mut().set_stringn(0, row as u16, line, area.width as usize, ratatui::style::Style::default());
+                    }
+                })?;
+            }
+        }
+    }
+}
+
+/// What the screen shows while the run's scene is being written: an old-fashioned
 /// connection, one line at a time, then a carrier that keeps the player company.
 fn connecting(elapsed: Duration) -> Vec<String> {
     const SCRIPT: [(u64, &str); 4] = [
         (0, "Trying 0.0.0.0..."),
-        (700, "Connected to outpost."),
+        (700, "Connected."),
         (1100, "Escape character is '^]'."),
         (1700, ""),
     ];
@@ -234,7 +258,7 @@ fn start_recording(image: &str, jane_enabled: bool) -> Recorder {
         start_unix: unix,
         model: jane::model(),
         prompt_variant: jane::prompt_variant(),
-        system_prompt: jane::system_prompt(),
+        system_prompt: jane::system_prompt(None),
         git_commit: record::GIT_COMMIT.to_string(),
         terminal: record::Size { cols, rows },
         image: image.to_string(),
@@ -269,36 +293,35 @@ async fn run(
         digest::Marks::default(),
     );
     let mut tracker = digest::Tracker::new();
-    // With Jane awake, the login's second line is written fresh for each run.
-    let banner = if std::env::var_os("GIANTS_DRINK_NO_JANE").is_none() {
-        // The wait is the model writing; it is dressed as a connection being made.
-        let writing = jane::banner(record);
-        tokio::pin!(writing);
-        let began = Instant::now();
-        let mut tick = tokio::time::interval(Duration::from_millis(80));
-        loop {
-            tokio::select! {
-                banner = &mut writing => break banner,
-                _ = tick.tick() => {
-                    let lines = connecting(began.elapsed());
-                    terminal.draw(|frame| {
-                        let area = frame.area();
-                        for (row, line) in lines.iter().enumerate().take(area.height as usize) {
-                            frame.buffer_mut().set_stringn(0, row as u16, line, area.width as usize, ratatui::style::Style::default());
-                        }
-                    })?;
-                }
-            }
-        }
+    // With Jane awake, the scene is written fresh for each run and built into a blank machine
+    // before the player's shell starts. The wait is dressed as a connection being made.
+    let began = Instant::now();
+    let mut scene = if jane_enabled {
+        connecting_while(terminal, began, jane::write_scene(record)).await?
     } else {
         None
     };
-    let mut shell = shell::Shell::spawn(area.height, area.width, image, banner.as_deref(), app_tx.clone())?;
+    let mut shell = match &scene {
+        Some(written) => {
+            let blank = std::env::var("GIANTS_DRINK_BLANK_IMAGE").unwrap_or_else(|_| format!("{image}:blank"));
+            shell::Shell::spawn(area.height, area.width, &blank, &written.hostname, true, app_tx.clone())?
+        }
+        None => shell::Shell::spawn(area.height, area.width, image, "outpost", false, app_tx.clone())?,
+    };
+    if let Some(written) = scene.as_mut() {
+        let container = shell.container.clone();
+        connecting_while(terminal, began, async {
+            // Give docker a moment to have the container up before the first exec.
+            tokio::time::sleep(Duration::from_millis(700)).await;
+            jane::build_scene(&container, written, record).await
+        })
+        .await?;
+    }
     let started = Instant::now();
 
     let (observe_tx, observe_rx) = mpsc::unbounded_channel();
     if jane_enabled {
-        tokio::spawn(jane::run(shell.container.clone(), observe_rx, app_tx.clone(), record.clone()));
+        tokio::spawn(jane::run(shell.container.clone(), observe_rx, app_tx.clone(), record.clone(), scene.clone()));
     }
 
     let mut avatar = sprite::Avatar::new(sprites);
