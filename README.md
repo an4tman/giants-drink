@@ -18,7 +18,11 @@ cargo run
 - The mouse wheel and `PageUp` / `PageDown` scroll back through the shell's output (so do
   `Shift+PageUp` / `Shift+PageDown`); typing returns to the bottom. In a full-screen program such
   as `less`, `man` or `vim` they go to the program instead.
-- The game takes the mouse for this, so selecting text with it (or pasting with the middle button) needs `Shift` held in most terminals.
+- The game takes the mouse for this, so it does its own text selection: drag to select, double-click
+  a word, triple-click a line. The text (Jane's bubbles included) is copied on release to the
+  clipboard and the primary selection through OSC 52, which Alacritty, kitty, foot, WezTerm and tmux
+  act on. In a terminal without OSC 52, hold `Shift` for the terminal's own selection; pasting with
+  the middle button also needs `Shift`.
 - `GIANTS_DRINK_NO_JANE=1` runs without the model (no API use).
 - `GIANTS_DRINK_DEMO=1` shows the avatar at once with a canned line, and offers a canned
   suggestion (`ls -a`) on the first empty prompt.

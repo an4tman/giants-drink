@@ -8,6 +8,7 @@ mod keys;
 mod loading;
 mod local;
 mod record;
+mod select;
 mod shell;
 mod sprite;
 mod sprites;
@@ -345,6 +346,22 @@ async fn connecting_while<T>(
     }
 }
 
+/// Sends the selected text to the host terminal's clipboard and primary selection.
+fn copy_selection(
+    selection: Option<&select::Selection>,
+    shown: &ratatui::buffer::Buffer,
+    screen: &vt100::Screen,
+    record: &Recorder,
+) {
+    use std::io::Write;
+    let text = selection.map(|chosen| chosen.text(shown, |row| screen.row_wrapped(row)));
+    let Some(text) = text.filter(|text| !text.trim().is_empty()) else { return };
+    record.event("copy", json!({ "text": text }));
+    let mut out = std::io::stdout();
+    let _ = out.write_all(select::copy_sequence(&text).as_bytes());
+    let _ = out.flush();
+}
+
 /// Opens this run's recording folder, unless recording is off. Never stops the game.
 fn start_recording(image: &str, jane_enabled: bool) -> Recorder {
     let (cols, rows) = crossterm::terminal::size().unwrap_or((80, 24));
@@ -441,6 +458,10 @@ async fn run(
     }
 
     let mut avatar = sprite::Avatar::new(sprites);
+    // Text picked out with the mouse, and the count of quick clicks that picks words and lines.
+    let mut selection: Option<select::Selection> = None;
+    let mut clicks = select::Clicks::default();
+    let mut shown = ratatui::buffer::Buffer::empty(area);
     // A line from the game itself, not from Jane, and when it was raised.
     let mut notice: Option<(String, Instant)> = None;
     if demo {
@@ -483,6 +504,7 @@ async fn run(
                         record.event("key", json!({ "name": "F12", "bytes": "", "note": "quit" }));
                         return Ok(End::Quit);
                     }
+                    selection = None;
                     // Paging through the scrollback is reading, not typing: it reaches neither
                     // the shell nor the digest, leaves a suggestion where it is and does not
                     // put off a stall.
@@ -550,7 +572,39 @@ async fn run(
                 // The wheel reads back through the output, or goes to a full-screen program.
                 // Like the paging keys it is not typing. No other mouse event is acted on.
                 Event::Mouse(mouse) => {
+                    // The left button selects text, since capturing the mouse took that away
+                    // from the terminal: drag, or double-click a word, or triple-click a line.
+                    let at = (mouse.column.min(area.width.saturating_sub(1)), mouse.row.min(area.height.saturating_sub(1)));
+                    match mouse.kind {
+                        MouseEventKind::Down(crossterm::event::MouseButton::Left) => {
+                            selection = match clicks.press(at, Instant::now()) {
+                                2 => select::word_at(&shown, at),
+                                3 => Some(select::line_at(&shown, at.1)),
+                                _ => Some(select::Selection { anchor: at, head: at, dragging: true }),
+                            };
+                            copy_selection(selection.as_ref().filter(|chosen| !chosen.dragging), &shown, parser.screen(), record);
+                            continue;
+                        }
+                        MouseEventKind::Drag(crossterm::event::MouseButton::Left) => {
+                            if let Some(chosen) = selection.as_mut().filter(|chosen| chosen.dragging) {
+                                chosen.head = at;
+                            }
+                            continue;
+                        }
+                        MouseEventKind::Up(crossterm::event::MouseButton::Left) => {
+                            if let Some(chosen) = selection.as_mut().filter(|chosen| chosen.dragging) {
+                                chosen.dragging = false;
+                                if chosen.anchor == chosen.head {
+                                    selection = None; // A plain click selects nothing.
+                                }
+                                copy_selection(selection.as_ref(), &shown, parser.screen(), record);
+                            }
+                            continue;
+                        }
+                        _ => {}
+                    }
                     let Some(wheel) = keys::wheel(&mouse, keys::Modes::of(parser.screen())) else { continue };
+                    selection = None;
                     let name = if mouse.kind == MouseEventKind::ScrollUp { "WheelUp" } else { "WheelDown" };
                     match wheel {
                         keys::Wheel::View(by) => {
@@ -568,6 +622,7 @@ async fn run(
                     }
                 }
                 Event::Paste(text) => {
+                    selection = None;
                     record.event("paste", json!({ "text": text }));
                     parser.screen_mut().set_scrollback(0);
                     if let Some(offer) = suggestion.take_if(|offer| offer.visible) {
@@ -584,6 +639,7 @@ async fn run(
                     }
                 }
                 Event::Resize(cols, rows) => {
+                    selection = None;
                     record.resize(cols, rows);
                     area = Rect::new(0, 0, cols, rows);
                     parser.screen_mut().set_size(nonzero(rows), nonzero(cols));
@@ -593,6 +649,8 @@ async fn run(
             },
             Some(event) = app_rx.recv() => match event {
                 AppEvent::ShellOutput(bytes) => {
+                    // New output moves the text; a finished selection would mark the wrong cells.
+                    selection = selection.filter(|chosen| chosen.dragging);
                     record.output(&bytes);
                     parser.process(&bytes);
                     let now = Instant::now();
@@ -726,6 +784,11 @@ async fn run(
                         ghost::render(frame.buffer_mut(), area, (cursor_row, cursor_col), &offer.command);
                     }
                     avatar.render(frame.buffer_mut(), area);
+                    // What is on the screen, kept so that a selection copies what the player sees.
+                    shown.clone_from(frame.buffer_mut());
+                    if let Some(chosen) = &selection {
+                        select::render(frame.buffer_mut(), area, chosen);
+                    }
                     // Out of character: a plain line across the top when the model cannot be reached.
                     if let Some((line, since)) = &notice {
                         if since.elapsed() < Duration::from_secs(20) && area.height > 0 {

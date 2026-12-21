@@ -509,8 +509,9 @@ impl Avatar {
         let width = BUBBLE_TEXT_WIDTH.min(area.width.saturating_sub(self.size().0 + 8) as usize).max(8);
         let lines = wrap(text, width);
         let total: usize = lines.iter().map(Vec::len).sum();
-        // Stay up for three seconds plus reading time (20 ticks per second).
-        let hold = 60 + (total as u32 * 3) / 2;
+        // Stay up for six seconds plus unhurried reading time: an eighth of a second for each
+        // character (20 ticks per second). The player is often mid-command when she speaks.
+        let hold = 120 + (total as u32 * 5) / 2;
         self.bubble = Some(Bubble { lines, total, shown: 0, hold, open: false });
     }
 
