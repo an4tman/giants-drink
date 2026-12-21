@@ -139,27 +139,41 @@ Finding out what they want:
 - Never present it as a menu and never ask the player what they like. Which path they take, and how they go at it, is your answer. Build further in that direction. Later, fork again: to check their taste has not shifted, or to find a narrower one inside it.
 - Now and then, say aloud something you have noticed about them: a habit, a preference, a thing they avoid. Make it an observation, not a question ("you always read a file before you run it."). Keep it rare enough to land: at most one of your lines in four, never two in a row, and most of what you say stays about the machine and the puzzle. How they react, even if they ignore you, tells you whether you were right."#;
 
-/// Places for a design to begin. One is drawn for each design, so that the same player on the
-/// same machine does not get the same idea twice. Broad on purpose: areas, not mechanisms.
-const ANGLES: [&str; 32] = [
-    "time and clocks", "names and what they point to", "who owns what", "what is running",
-    "what is waiting", "input and output streams", "the environment a program inherits",
-    "the shell's own grammar", "quoting and expansion", "exit statuses", "signals",
-    "text and its encoding", "sorting, counting and comparing", "archives and compression",
-    "links", "sizes and limits", "the manual and its conventions", "devices",
-    "search paths and which program really runs", "history and what was recorded",
-    "users and groups", "scheduling and repetition", "editors", "arithmetic in the shell",
-    "file types and what `file` believes", "patterns and matching", "terminals and their settings",
-    "startup files", "locks and things held", "numbers in other bases", "empty things",
-    "order of operations in a pipeline",
-];
-
-fn draw<'a>(from: &[&'a str]) -> &'a str {
+/// A number from `low` to `high`, both included, different each time it is asked for.
+///
+/// It chooses which of a model's own candidates gets built. A model asked for one idea gives
+/// its favourite every time; asked for a list and told which entry to use, it cannot.
+fn roll(low: usize, high: usize) -> usize {
+    static ROLLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos() as usize)
         .unwrap_or(0);
-    from[(nanos / 1000 ^ std::process::id() as usize) % from.len()]
+    let turn = ROLLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let mixed = (nanos / 1000) ^ (std::process::id() as usize).wrapping_mul(2_654_435_761) ^ turn.wrapping_mul(40_503);
+    low + mixed % (high - low + 1)
+}
+
+/// How many candidates the scene writer and the designer list before one is chosen for them,
+/// and the first that may be chosen: the earliest are the ones every run would begin with.
+/// A scene written while the player waits lists few, to keep the wait short. One written
+/// ahead lists many and is chosen from the far end, where the ideas are least expected;
+/// after a player's first run, nearly every scene is one of those.
+fn scene_ideas(pace: Pace) -> (usize, usize) {
+    match pace {
+        Pace::Waiting => (4, 12),
+        Pace::Ahead => (10, 30),
+    }
+}
+const DESIGN_IDEAS: usize = 8;
+const DESIGN_FIRST: usize = 3;
+
+/// The lines of a numbered list, without their numbers.
+fn numbered(list: &str) -> Vec<String> {
+    list.lines()
+        .map(|line| line.trim().trim_start_matches(|c: char| c.is_ascii_digit() || matches!(c, '.' | ')' | ':' | '-' | ' ')).trim().to_string())
+        .filter(|line| !line.is_empty())
+        .collect()
 }
 
 /// The scene this run was given, for the designer to read. Empty with the stock scene.
@@ -194,6 +208,11 @@ pub struct Scene {
     pub build: String,
     /// For Jane: what was planted and where.
     pub notes: String,
+    /// The writer's candidates, and the one that was chosen for it to write.
+    #[serde(default)]
+    pub ideas: Vec<String>,
+    #[serde(default)]
+    pub idea: String,
     /// What the build script printed.
     pub log: String,
 }
@@ -211,12 +230,14 @@ What makes a good scene:
 - {DETAILS} wrong details, at different depths. Some show up in the first tentative commands of someone who has never used a shell; some only to confident reconnaissance; one or two only to someone who goes digging. Each is found by an ordinary command giving an answer that is slightly impossible.
 - It invites and does not instruct. No note addressed to the player, no file that explains, nothing that says what to do, nothing that knows it is a game.
 - It would make someone who has used Unix for thirty years smile: dry, exact, irreverent, fond of the system's own conventions and absurdities.
-- It is new. The premise that comes to mind first is the one every writer would use, and so is the second. Think of several that have nothing in common, discard the familiar, and keep the one that is strangest and still coherent. You are given two angles drawn at random, and a list of premises already used on this player's machine, which yours must not resemble in subject or in mechanism. The angles are where to begin looking for an idea, not what the scene is about: let them suggest a situation, and do not make either of them its subject.
+- It is new, and it is not your first idea. Begin your answer with IDEAS: {IDEAS} candidate premises, numbered, one line each of at most fifteen words, in the order they occur to you. The first is the one any writer would think of; each one after gets further from it, and the last is as far as you can get while still being a coherent scene. No two may share a subject, a tone, a corner of the system or a kind of cause. A Unix system and the culture around it are very large: range over the whole of it and do not circle one neighbourhood, and do not let every candidate be a conceit about the machine itself. Then write the scene for the candidate whose number you are given, as it stands: do not swap it for a favourite or bend it towards another. You are also given the candidates used on this player's earlier runs. List nothing that resembles any of them in subject or in mechanism, and do not take their style as a model.
 - It is all your own invention: no characters, titles, plots or settings taken from existing books, films or games, and no real people, named or plainly meant.
 - It is fair and harmless: nothing that breaks the shell, the player's home or the basic tools; nothing the player could wreck beyond repair by trying things.
 {SIZE}- It really works. Every command in the build script must run as written on the machine described. Prefer plain files, permissions, timestamps, small wrapper scripts and background processes to anything fragile.
 
-Answer in exactly this form, each label alone on its own line, with nothing before HOSTNAME:
+Answer in exactly this form, each label alone on its own line, with nothing before IDEAS:
+IDEAS
+the {IDEAS} candidates
 HOSTNAME
 one short lowercase name for the machine
 LOGIN
@@ -259,7 +280,8 @@ pub fn parse_scene(answer: &str) -> Option<Scene> {
     if hostname.is_empty() || login.trim().is_empty() || premise.is_empty() || build.trim().is_empty() || notes.is_empty() {
         return None;
     }
-    Some(Scene { hostname, login, premise, build, notes, log: String::new() })
+    let ideas = section(&text, "IDEAS", Some("HOSTNAME")).map(numbered).unwrap_or_default();
+    Some(Scene { hostname, login, premise, build, notes, ideas, idea: String::new(), log: String::new() })
 }
 
 fn premises_file() -> std::path::PathBuf {
@@ -320,7 +342,8 @@ fn scene_writer(pace: Pace) -> String {
             "400",
         ),
     };
-    SCENE_WRITER.replace("{SIZE}", size).replace("{DETAILS}", details).replace("{NOTES}", notes)
+    let ideas = scene_ideas(pace).1.to_string();
+    SCENE_WRITER.replace("{SIZE}", size).replace("{DETAILS}", details).replace("{NOTES}", notes).replace("{IDEAS}", &ideas)
 }
 
 /// Writes a scene. `None` (no credentials, a failed or malformed answer, or
@@ -330,12 +353,14 @@ pub async fn write_scene(record: &Recorder, pace: Pace) -> Option<Scene> {
         return None;
     }
     let backend = Backend::from_env().ok()?;
+    // What earlier runs were about, a line each: enough to steer clear of, too little to copy.
     let used = std::fs::read_to_string(premises_file()).unwrap_or_default();
-    let used: Vec<&str> = used.lines().rev().take(20).collect();
+    let used: Vec<String> =
+        used.lines().rev().take(12).map(|line| line.split_whitespace().take(25).collect::<Vec<_>>().join(" ")).collect();
     let used = if used.is_empty() { "none yet".to_string() } else { format!("\n- {}", used.join("\n- ")) };
-    let first = draw(&ANGLES);
-    let second = ANGLES[(ANGLES.iter().position(|a| *a == first).unwrap_or(0) + 1 + std::process::id() as usize % (ANGLES.len() - 1)) % ANGLES.len()];
-    let ask = format!("Angles for this scene: {first}; {second}.\n\nPremises already used: {used}");
+    let (first, last) = scene_ideas(pace);
+    let number = roll(first, last);
+    let ask = format!("Write the scene for candidate number {number}.\n\nCandidates used on earlier runs: {used}");
     // Waiting: low effort keeps the start short. Ahead: nobody is waiting, so think it through.
     let (variable, default) = match pace {
         Pace::Waiting => ("GIANTS_DRINK_SCENE_EFFORT", BetaEffortLevel::Low),
@@ -360,7 +385,10 @@ pub async fn write_scene(record: &Recorder, pace: Pace) -> Option<Scene> {
         }
     };
     let answer = reply.text;
-    let scene = parse_scene(&answer);
+    let mut scene = parse_scene(&answer);
+    if let Some(scene) = &mut scene {
+        scene.idea = scene.ideas.get(number - 1).cloned().unwrap_or_default();
+    }
     record.event(
         "scene",
         json!({
@@ -380,7 +408,8 @@ pub async fn write_scene(record: &Recorder, pace: Pace) -> Option<Scene> {
             let _ = std::fs::create_dir_all(parent);
         }
         if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(premises_file()) {
-            let _ = writeln!(file, "{}", scene.premise.replace('\n', " "));
+            let about = if scene.idea.is_empty() { &scene.premise } else { &scene.idea };
+            let _ = writeln!(file, "{}", about.replace('\n', " "));
         }
     }
     scene
@@ -507,6 +536,26 @@ mod scene_tests {
     }
 
     #[test]
+    fn a_scene_keeps_its_candidates_and_a_design_loses_them() {
+        let scene = parse_scene("IDEAS\n1. first thing\n2) second thing\n\n3. third\nHOSTNAME\ntide\nLOGIN\nhello\nPREMISE\nwhy\nBUILD\ntouch /x\nNOTES\nthe file /x").unwrap();
+        assert_eq!(scene.ideas, ["first thing", "second thing", "third"]);
+        assert_eq!(scene.hostname, "tide");
+        let design = "DECISION: teach.\nCANDIDATES:\n1. a\n2. b\nIDEA: the thing.\nBUILD:\ntrue";
+        assert_eq!(without_candidates(design), "DECISION: teach.\nIDEA: the thing.\nBUILD:\ntrue");
+        assert_eq!(without_candidates("IDEA: only this"), "IDEA: only this");
+    }
+
+    #[test]
+    fn a_roll_stays_in_its_range_and_moves() {
+        let rolls: Vec<usize> = (0..200).map(|_| roll(4, 12)).collect();
+        assert!(rolls.iter().all(|n| (4..=12).contains(n)));
+        let mut seen = rolls.clone();
+        seen.sort();
+        seen.dedup();
+        assert!(seen.len() >= 6, "{seen:?}");
+    }
+
+    #[test]
     fn loading_lines_are_tidied_and_the_unfit_dropped() {
         let lines = loading_lines_from("1. Aging the log files.\n- sweeping up, badly\nok\nsweeping up, badly\n\nthis one goes on for far too long to fit on the line of a loading screen at all");
         assert_eq!(lines, ["aging the log files", "sweeping up, badly"]);
@@ -579,15 +628,15 @@ The machine: Debian (stable, slim) in a container with no network. The player is
 
 What makes a good one:
 - It fits this player. A newcomer gets one new idea, built from what they have just learned, with a reason to care. A capable player gets something whose best answer is a clever workaround, not a textbook command.
-- It is surprising. The first mechanism you think of is the one every designer reaches for, and so is the second. Think of several that have nothing in common, discard the familiar ones, and build the one a seasoned Unix user would not see coming. Prefer the machine behaving strangely to a note that explains things.
-- It starts from the angle you are given with the brief. The angle is a place to begin looking, drawn at random so that no two designs begin in the same place; follow it where it leads and leave it behind if it leads somewhere better.
+- It is not your first idea. Once you have decided what this player needs, list eight candidates under CANDIDATES, numbered, one line each of at most fifteen words, in the order they occur to you. The first is the mechanism every designer reaches for; each one after gets further from it. All eight must suit this player at this moment, and no two may ask for the same kind of shell work or live in the same corner of the system. Then build the candidate whose number comes with the brief, as it stands, without swapping it for a favourite. Prefer the machine behaving strangely to a note that explains things.
 - It belongs to the story so far and leaves a thread for what comes next.
 - It asks for a different kind of work from the challenges before it. The scene is the setting, not the syllabus: a machine whose story is about one thing can still demand text processing in one challenge, process handling in the next and a small script after that. Look at what the player has already been asked to do, and do not ask for that skill again unless the brief shows they want more of it. If the player has said what they like or are tired of, that outranks everything else here.
 - It is fair: solvable with what is installed, with at least one way through that you have thought out step by step, and no way to wreck the machine by trying.
 - It can be built in a handful of commands.
 
-Answer in plain text, under 450 words, with these parts:
+Answer in plain text, under 550 words, with these parts in this order:
 DECISION: one sentence: teach or challenge, how hard, and why, from the evidence.
+CANDIDATES: the eight.
 IDEA: two sentences.
 BUILD: the exact shell commands, one per line, in order.
 WAYS THROUGH: the intended solution as commands, and any cleverer one worth rewarding.
@@ -603,31 +652,15 @@ pub fn fast_model() -> String {
 
 const LOADING_WRITER: &str = r#"You write the status lines of a loading screen, for a game played in a real Linux shell. While the player waits, the game is inventing a machine for them: an ordinary-looking computer with a history, on which a few details have been made slightly wrong on purpose. The screen shows a log of that work, one line at a time, like a kernel booting.
 
-Write 14 lines. Each one says, in a few dry words, something being done to prepare such a machine. The humour is a system administrator's: deadpan, exact, a little guilty, fond of the machine's own absurdities.
+Write 20 lines. Each one says, in a few dry words, something being done to prepare such a machine. The voice is that of whoever is doing the preparing, someone who has looked after computers for a long time: deadpan, exact, a little guilty, fond of the machine's own absurdities.
 
 Rules:
 - Each line is a phrase beginning with a verb in the -ing form, all lower case, with no full stop at the end, and at most 48 characters.
+- Every line is about the computer and what is kept on it. No two lines are about the same part of it, and there is no running joke.
 - Say what kind of work is going on, never what the player will find. Name no file, command, user, program, date or object that someone could go looking for: the player must not take a line for a clue.
 - Do not mention the player, the game, loading, waiting or an AI.
-- No two lines about the same thing, and no running joke.
-- Every line is about the computer: its files, records, clocks, accounts, logs, wiring, dust. You are given a voice to write in. The voice colours the choice of words and the attitude; it never changes the subject, so a caretaker's lines are still about a machine and not about a house.
-- You are also given a few lines from an older list. They show the form only: reuse none of them and do not paraphrase them.
 
-Answer with the 14 lines and nothing else, one to a line, with no numbers or bullets."#;
-
-/// Voices for the loading lines, one drawn per run so that the lists differ.
-const VOICES: [&str; 10] = [
-    "a night-shift operator near the end of a long week",
-    "a stagehand dressing a set before the curtain",
-    "a forger who takes pride in the work",
-    "a museum conservator handling something old",
-    "a burglar tidying up on the way out",
-    "a junior administrator who is sure it will be fine",
-    "an auditor who has stopped asking questions",
-    "a caretaker closing a building for the winter",
-    "a clerk filing things where they will not be found",
-    "a ship's engineer coaxing an old engine",
-];
+Answer with the 20 lines and nothing else, one to a line, with no numbers or bullets."#;
 
 /// Reads the small model's answer into lines fit to show: short, plain, one of each.
 pub fn loading_lines_from(answer: &str) -> Vec<String> {
@@ -650,26 +683,18 @@ pub fn loading_lines_from(answer: &str) -> Vec<String> {
 /// reached or answers with too little; the screen then uses its own list.
 pub async fn loading_lines(record: &Recorder) -> Option<Vec<String>> {
     let backend = Backend::from_env().ok()?;
-    let voice = draw(&VOICES);
-    let old = crate::loading::WORK;
-    let at = std::process::id() as usize;
-    let shown: Vec<&str> = (0..3).map(|i| old[(at + i * 7) % old.len()]).collect();
-    let ask = format!("Voice: {voice}.
-
-Old lines, for form only:
-- {}", shown.join("
-- "));
+    let ask = "Write the lines.";
     let sent = Instant::now();
-    let reply = complete(&backend, &fast_model(), LOADING_WRITER, &ask, BetaEffortLevel::Low, 1200, Duration::from_secs(12)).await;
+    let reply = complete(&backend, &fast_model(), LOADING_WRITER, ask, BetaEffortLevel::Low, 1500, Duration::from_secs(12)).await;
     let (lines, problem) = match &reply {
-        Ok(reply) => (loading_lines_from(&reply.text), None),
+        // The first few are the ones every such list opens with, run after run; they are left out.
+        Ok(reply) => (loading_lines_from(&reply.text).into_iter().skip(6).collect(), None),
         Err(error) => (Vec::new(), Some(error.clone())),
     };
     record.event(
         "loading_lines",
         json!({
             "latency": (sent.elapsed().as_secs_f64() * 1000.0).round() / 1000.0,
-            "voice": voice,
             "lines": lines,
             "error": problem,
         }),
@@ -684,10 +709,10 @@ pub fn design_model() -> String {
 /// One slow, careful call that plans a challenge from Jane's brief.
 async fn design(backend: &Backend, record: &Recorder, brief: Design) -> Result<String, String> {
     let ask = format!(
-        "The player:\n{}\n\nThe machine as it stands:\n{}\n\nThe angle for this one: {}.",
+        "The player:\n{}\n\nThe machine as it stands:\n{}\n\nBuild candidate number {}.",
         brief.player,
         brief.state,
-        draw(&ANGLES)
+        roll(DESIGN_FIRST, DESIGN_IDEAS)
     );
     let ask = match SCENE_NOTES.get() {
         Some(notes) => format!("The scene this machine was given at the start of the run. {notes}\n\n{ask}"),
@@ -707,12 +732,30 @@ async fn design(backend: &Backend, record: &Recorder, brief: Design) -> Result<S
             "output_tokens": reply.output_tokens,
             "stop_reason": reply.stop_reason,
             "asked": ask,
+            "answer": text,
         }),
     );
     if text.trim().is_empty() {
         return Err("The design came back empty. Design it yourself this time.".into());
     }
     Ok(text)
+}
+
+/// A design as Jane should read it: with the list of candidates taken out, so that the ones
+/// not chosen do not distract her from the one that was.
+fn without_candidates(design: &str) -> String {
+    let (Some(from), Some(to)) = (design.find("CANDIDATES"), design.find("IDEA:")) else { return design.to_string() };
+    if from >= to {
+        return design.to_string();
+    }
+    format!("{}{}", &design[..from], &design[to..])
+}
+
+/// For `giants-drink try`: one design for a made-up brief, with its candidates left in.
+pub async fn try_design(player: &str, state: &str) -> Result<String, String> {
+    let backend = Backend::from_env().map_err(|error| error.to_string())?;
+    let record = Recorder::disabled();
+    design(&backend, &record, Design { player: player.into(), state: state.into() }).await
 }
 
 fn log(line: &str) {
@@ -794,7 +837,7 @@ async fn tool_output(ctx: &Ctx, name: &str, input: &serde_json::Value) -> Result
             let (backend, record, tx, designs, designing) =
                 (backend.clone(), record.clone(), tx.clone(), ctx.designs.clone(), ctx.designing.clone());
             tokio::spawn(async move {
-                let result = design(&backend, &record, input).await;
+                let result = design(&backend, &record, input).await.map(|design| without_candidates(&design));
                 let _ = tx.send(AppEvent::JaneDeep(false));
                 designing.store(false, std::sync::atomic::Ordering::SeqCst);
                 let _ = designs.send(result);

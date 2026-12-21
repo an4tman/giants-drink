@@ -126,6 +126,39 @@ async fn main() -> Result<()> {
         let socket = std::env::args().nth(2).unwrap_or_default();
         return Ok(local::bridge(&socket, &jane::tool_specs())?);
     }
+    // A look at what the models write, with no game around it: `try scene`, `try ahead`,
+    // `try lines`. Scenes are not kept for a later run, but are remembered as used.
+    if std::env::args().nth(1).as_deref() == Some("try") {
+        let record = Recorder::disabled();
+        let began = Instant::now();
+        match std::env::args().nth(2).as_deref() {
+            Some("lines") => match jane::loading_lines(&record).await {
+                Some(lines) => lines.iter().for_each(|line| println!("{line}")),
+                None => println!("no lines"),
+            },
+            Some(pace @ ("scene" | "ahead")) => {
+                let pace = if pace == "ahead" { jane::Pace::Ahead } else { jane::Pace::Waiting };
+                match jane::write_scene(&record, pace).await {
+                    Some(scene) => {
+                        for (index, idea) in scene.ideas.iter().enumerate() {
+                            let mark = if *idea == scene.idea { ">" } else { " " };
+                            println!("{mark}{:>2}. {idea}", index + 1);
+                        }
+                        println!("HOST {}\nLOGIN {}\nPREMISE {}\nNOTES {}", scene.hostname, scene.login, scene.premise, scene.notes);
+                    }
+                    None => println!("no scene"),
+                }
+            }
+            Some("design") => {
+                let player = std::env::args().nth(3).unwrap_or_default();
+                let state = std::env::args().nth(4).unwrap_or_default();
+                println!("{}", jane::try_design(&player, &state).await.unwrap_or_else(|error| error));
+            }
+            _ => println!("usage: giants-drink try scene|ahead|lines|design PLAYER STATE"),
+        }
+        println!("[{:.1}s]", began.elapsed().as_secs_f64());
+        return Ok(());
+    }
     // A look at the loading screen without waiting on a model: `b` marks the scene as written,
     // `r` starts again, any other key leaves.
     if std::env::args().nth(1).as_deref() == Some("loading") {
