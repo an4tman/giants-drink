@@ -198,6 +198,10 @@ pub async fn run(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
                 if key.kind == KeyEventKind::Release {
                     continue;
                 }
+                // The keys that act on her only show anything on the stage, so they go there.
+                if matches!(key.code, KeyCode::Char('s' | 'm' | 'f' | 'g' | 'e' | 't' | 'd' | 'o' | 'c')) {
+                    on_stage = true;
+                }
                 match key.code {
                     KeyCode::Char('q') | KeyCode::Esc | KeyCode::F(12) => return Ok(()),
                     KeyCode::Tab => on_stage = !on_stage,
@@ -217,7 +221,7 @@ pub async fn run(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
                     }
                     KeyCode::Char('m') => {
                         mood = (mood + 1) % Mood::ALL.len();
-                        status = format!("next line will be {}", Mood::ALL[mood].name());
+                        status = format!("her next line will be {}: press s to hear it", Mood::ALL[mood].name());
                     }
                     KeyCode::Char('f') => {
                         let next = pinned.map_or(0, |form| (form + 1) % avatar.sprites().forms.len());
@@ -304,7 +308,8 @@ mod tests {
     use crate::sprite::{draw_bubble, wrap, Tail};
 
     fn set() -> SpriteSet {
-        sprites::parse(&std::fs::read_to_string("assets/jane.sprites").unwrap()).unwrap()
+        // `GIANTS_DRINK_SPRITES` picks another file, so a candidate can be snapshotted too.
+        sprites::load().unwrap().0
     }
 
     /// A screen full of shell output, with a highlighted bar like `less` shows.
@@ -337,14 +342,14 @@ mod tests {
 
         // The sheet, tall enough for every form.
         let height = set.forms.iter().map(|f| f.height.div_ceil(2) + 4).sum::<u16>() + 2;
-        let area = Rect::new(0, 0, 150, height);
+        let area = Rect::new(0, 0, 176, height);
         let mut buf = Buffer::empty(area);
         draw_sheet(&mut buf, area, &set, 0, 0);
         save("sheet", &buf);
 
         // Each growth stage, and each candidate, over shell output in two animation frames.
         let area = Rect::new(0, 0, 100, 24);
-        let wide = Rect::new(0, 0, 130, 24);
+        let wide = Rect::new(0, 0, 150, 24);
         let mut buf = shell_screen(wide);
         let mut x = 2;
         for form in &set.forms {

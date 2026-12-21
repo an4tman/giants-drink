@@ -207,7 +207,7 @@ tells her to read the first commands as evidence of confident or tentative play.
   lost); a cell with nothing in it is left alone. She moves and bobs in half-row steps.
 - The file has a palette, mood tints and recolours, and face patches laid over each body,
   so a new expression is a small patch, not a redrawn body.
-- She is a face Jane has chosen to wear, as in the books: a young woman with short hair,
+- She is a face Jane has chosen to wear, as in the books: a young woman with a tousled pixie cut,
   projected in light over the terminal. Before she speaks she is a jewel of light, the spark
   the player sees from their first command; it takes the colour of her mood and dissolves
   into her as she forms. Her later forms carry no mood colour: the face shows the mood, and
@@ -215,14 +215,23 @@ tells her to read the first commands as evidence of confident or tentative play.
 - She comes into focus a step each time she speaks, in six forms: spark (the jewel alone),
   motes (the jewel, a few specks of static and two glints) at her first line, haze (static
   in her shape) at her second, trace (every other line of her, face already sharp) at her
-  third, scan (all of her, lines still rolling) at her fourth, full (14x17 pixels, 14x9
+  third, scan (all of her, lines still rolling) at her fourth, full (14x19 pixels, 14x10
   cells) at her sixth. The four in between were made from `full` by thinning, dimming and
   interlacing it, so they must be redone if its outline changes.
+- The projection gives out below her shoulders: one line as wide as they are flickers
+  between bright and dim, and specks come and go in a row under it, each at its own pace,
+  so she has no hard bottom edge and nothing in the fade marches in step.
 - Two ways of thinking. While a turn is being worked out she glances aside and three dots
   light beside her. While the slower model works out a design in the background she glows
   and dims and three motes circle her head (`d` in the gallery). That lasts about a minute
   and she takes turns meanwhile, so the motes go on through her thinking and speaking; her
   eyes shut only when she is doing neither, and the ring draws in to clear the bubble.
+- The sprite format can do partial transparency: a palette colour may carry an alpha
+  (`#rrggbbaa`), and a form may set `opacity` and rolling `scanlines`. A faint pixel is mixed
+  with the colour of the cell behind it; where that cell has only the terminal's default
+  colours, an assumed dark background stands in, since the real one cannot be read. In a
+  face patch `_` clears a pixel. The built-in portrait uses none of this yet; the candidate
+  in `assets/candidates/face.sprites` (Jane as eyes, brows and a mouth alone) uses all of it.
 - The bubble is a slate panel with half-cell margins, quarter-block corners, a drop shadow,
   a thin bar in the mood's tint and a wedge tail at her eyes. Backticks become amber code
   spans that are not broken across lines unless longer than one. Text is up to 40 wide.
