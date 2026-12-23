@@ -50,9 +50,12 @@ What makes something a giant and not a hard puzzle:
   save her plan.
 - **Losing is part of the pleasure.** Each loss is quick, costs nothing that matters, is different
   from the last, and shows a little more of how the giant works.
+- **It is not her.** Agreed 2026-12-23: the giant is something else in the machine, with its own
+  manner. She watches the player face it, taunts them when they lose, and congratulates a clever
+  hack. That keeps her someone a player can trust when she teaches.
 - **She does not help.** Her usual rule, that repeated failure earns a hint, is wrong here. She
-  may taunt, and she answers a direct question honestly, including "can this be won?"; she never
-  points outside the frame.
+  answers a direct question honestly, including "can this be won?", and never points outside the
+  frame.
 - **It waits.** It is never the only thing to do. It stands in a place the player can leave and
   return to, across sessions, and is still there when they have learned something new.
 - **Beating it changes where they are.** What was behind it is a part of the machine they have
@@ -64,7 +67,7 @@ it onto the real computer is never a way to win and is never hinted at.
 What could go wrong, and how it will be known:
 
 - *It reads as broken or unfair, and they leave.* The likeliest failure. The giant has to be seen
-  to cheat, by something that is clearly enjoying it.
+  to cheat, and to enjoy it.
 - *The model quietly makes it winnable,* or leads the player to the trick it has in mind. Measure
   in transcripts: moves inside the rules that were allowed to win, and anything she said that
   points outside them.
