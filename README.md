@@ -63,8 +63,9 @@ cargo run
   the temp directory, and `cargo test snapshots -- --ignored` writes the sheet, growth
   stages, moods and bubbles to `target/snapshots`. `python3 tools/cells_to_png.py FILE...`
   (needs Pillow) turns them into PNGs.
-- `GIANTS_DRINK_PROMPT=forks` adds the experimental forks and noticing-aloud section to
-  Jane's prompt. Without it she runs the playtested baseline.
+- `GIANTS_DRINK_PROMPT` picks Jane's prompt: `short` (the default, `src/prompts/jane.txt`), `long`
+  (the earlier one, `jane-long.txt`, kept word for word for comparison) or `forks` (the long one plus
+  the experimental forks and noticing-aloud section). `meta.json` names the one in use.
 - Jane's actions are logged to `giants-drink-jane.log` in the system temp directory.
 - `GIANTS_DRINK_STALL_SHORT` / `GIANTS_DRINK_STALL_LONG` (seconds, default 25 / 120) set when
   an idle player wakes Jane: the short wait when three or more of their last five commands failed,

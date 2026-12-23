@@ -90,32 +90,49 @@ impl Observation {
     }
 }
 
-const SYSTEM: &str = include_str!("prompts/jane.txt");
+/// Her prompt. What follows it in every run is the scene, which is facts only.
+const PROMPT: &str = include_str!("prompts/jane.txt");
 
-/// An experiment, added to the prompt only when `GIANTS_DRINK_PROMPT=forks`.
-/// The prompt above is the playtested baseline and stays as it is.
+/// The hand-made scene of the stock image, used when none was written for the run.
+const STOCK_SCENE: &str = include_str!("prompts/stock-scene.txt");
+
+/// The earlier, longer prompt, kept word for word so that the two can be compared. It goes on
+/// after the scene, in words that differ between the stock scene and a written one.
+const LONG: &str = include_str!("prompts/jane-long.txt");
+const LONG_AFTER_WRITTEN: &str = "\n\nNone of this is a puzzle yet and none of it is yours to explain; change or remove any of it, and decide for yourself what you are to this premise. The player's first few commands are your evidence. Someone who opens with confident reconnaissance has already met some of the wrong details; someone who types tentatively, or types words that are not commands, is new here. Let that decide what your first challenge is and how hard, and build it from the threads they have touched. Everything after that is yours to invent.";
+
+/// An experiment on top of the long prompt.
 const FORKS: &str = include_str!("prompts/forks.txt");
 
-/// Jane's prompt: the part that is always true, then the scene this run plays in. With no
-/// scene written for the run, that is the hand-made one in the stock image.
+/// Which prompt is in use, from `GIANTS_DRINK_PROMPT`: `short` unless told otherwise.
+pub fn prompt_variant() -> &'static str {
+    match std::env::var("GIANTS_DRINK_PROMPT").as_deref() {
+        Ok("long") => "long",
+        Ok("forks") => "forks",
+        _ => "short",
+    }
+}
+
+/// Jane's prompt: the part that is always true, then the scene this run plays in.
 pub fn system_prompt(scene: Option<&Scene>) -> String {
-    let (core, _) = SYSTEM.split_once("Starting state:").expect("the prompt has a starting state");
-    let mut prompt = match scene {
-        None => SYSTEM.to_string(),
+    prompt(prompt_variant(), scene)
+}
+
+fn prompt(variant: &str, scene: Option<&Scene>) -> String {
+    let facts = match scene {
+        None => STOCK_SCENE.trim_end().to_string(),
         Some(scene) => format!(
-            "{core}Starting state: no task was given. This machine's scene was written for this run alone and built just before the player arrived; no other player has seen it. The machine is called `{}`. The login showed:\n{}\n\nThe premise, which nothing on the machine states:\n{}\n\nWhat was planted, in the words of the scene's writer:\n{}\n\nThe build script's output, in case something did not take:\n{}\n\nNone of this is a puzzle yet and none of it is yours to explain; change or remove any of it, and decide for yourself what you are to this premise. The player's first few commands are your evidence. Someone who opens with confident reconnaissance has already met some of the wrong details; someone who types tentatively, or types words that are not commands, is new here. Let that decide what your first challenge is and how hard, and build it from the threads they have touched. Everything after that is yours to invent.",
+            "no task was given. This machine's scene was written for this run alone and built just before the player arrived; no other player has seen it. The machine is called `{}`. The login showed:\n{}\n\nThe premise, which nothing on the machine states:\n{}\n\nWhat was planted, in the words of the scene's writer:\n{}\n\nThe build script's output, in case something did not take:\n{}",
             scene.hostname, scene.login, scene.premise, scene.notes, scene.log
         ),
     };
-    if std::env::var("GIANTS_DRINK_PROMPT").as_deref() == Ok("forks") {
-        prompt.push('\n');
-        prompt.push_str(FORKS);
+    if variant == "short" {
+        return format!("{PROMPT}\nStarting state: {facts}\n");
     }
-    prompt
-}
-
-pub fn prompt_variant() -> String {
-    std::env::var("GIANTS_DRINK_PROMPT").unwrap_or_else(|_| "baseline".into())
+    let (before, after_stock) = LONG.split_once("{scene}").expect("the long prompt has a place for the scene");
+    let after = if scene.is_some() { LONG_AFTER_WRITTEN } else { after_stock };
+    let forks = if variant == "forks" { format!("\n{FORKS}") } else { String::new() };
+    format!("{before}{facts}{after}{forks}")
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -617,6 +634,18 @@ mod tests {
         let prompt = system_prompt(Some(&scene));
         assert!(prompt.contains("the sea") && !prompt.contains("dead.letter"));
         assert!(system_prompt(None).contains("dead.letter"));
+    }
+
+    #[test]
+    fn every_prompt_carries_the_scene_once() {
+        let scene = Scene { premise: "the sea".into(), ..Default::default() };
+        for variant in ["short", "long", "forks"] {
+            assert_eq!(prompt(variant, None).matches("dead.letter` is still there").count(), 1, "{variant}");
+            assert_eq!(prompt(variant, Some(&scene)).matches("the sea").count(), 1, "{variant}");
+            assert_eq!(prompt(variant, None).matches("Starting state:").count(), 1, "{variant}");
+            assert!(!prompt(variant, None).contains("{scene}"));
+        }
+        assert!(prompt("forks", None).starts_with(&prompt("long", None)));
     }
 
     #[test]

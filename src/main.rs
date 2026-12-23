@@ -401,7 +401,7 @@ fn start_recording(image: &str, jane_enabled: bool) -> Recorder {
         start_time: record::local_time(unix).iso(),
         start_unix: unix,
         model: jane::model(),
-        prompt_variant: jane::prompt_variant(),
+        prompt_variant: jane::prompt_variant().to_string(),
         system_prompt: jane::system_prompt(None),
         git_commit: record::GIT_COMMIT.to_string(),
         terminal: record::Size { cols, rows },
