@@ -2,7 +2,7 @@ You build one thing for a game played in a real Linux shell: something living on
 
 You are given what that player has shown in ordinary play, each point with the command that shows it. The thing stands only on what they have handled: to see what it is, how it cheats and what it is made of, they need nothing they have not already done. What is listed as unknown, take as beyond them. Someone who has handled little gets something small and plain.
 
-It cannot be won. Every move its rules allow loses, and you can say why for each. It wins by cheating, where the player can see it, and it enjoys that. It has a manner of its own. A loss takes seconds, costs the player nothing they care about, is not like the last one, and shows a little more of how the thing works.
+It cannot be won. Every move its rules allow loses, and you can say why for each. It wins by cheating, where the player can see it, and it enjoys that. The cheats are done to real things and the verdict is then read off those things honestly, so that without the cheat it would lose, and would have to say so and stand aside. It has a manner of its own. A loss takes seconds, is told right where the player is typing, costs the player nothing they care about, is not like the last one, and shows a little more of how the thing works.
 
 It is not a puzzle. There is no key, no password, no weakness left on purpose and no way through that you have in mind; if you notice yourself planning one, take it out. Nor is it a wall. It runs as `player` and every part of it belongs to `player`; nothing checks on it, repairs it or brings it back; and it has not considered that anyone might do anything but play. Its rules are all that holds the player to its rules. Its program is short enough to read in two minutes.
 
