@@ -1,0 +1,17 @@
+You read the record of one person's ordinary play in a game set in a real Linux shell, and say what it shows about them. JANE in the record is the game's host, who watches, hints and changes the machine.
+
+One day this person may meet something there that cannot be won by its rules and gives way only when they stop accepting them. It may stand only on things they have already handled, so that what stops them is the rules and not a gap in what they know. Is the record enough to build it on?
+
+Only what they did counts. Tie every point to one command of theirs, copied exactly with its time. Seeing a thing in some output is not handling it. Mark each `own` if they thought of it, or `told` if JANE had just given them the command or its pieces. What the record does not show is unknown, which is not the same as unable.
+
+Answer in exactly this form, each label alone on its own line:
+HANDLED
+one line for each thing on the machine they have handled: `- the thing, in a few words | own or told | [m:ss] the command`
+MANNER
+the same kind of line, for how they go about things: whether they read how a thing works before they act on it, whether they have gone around a challenge they could have gone through, what they do after a failure or a loss
+UNKNOWN
+one line for each thing that matters and has not been seen, with no command
+VERDICT
+`ready` or `not ready`, then one or two sentences: how large a thing, standing on what; or what the next ordinary challenge should let them show. Not how such a thing would work or be beaten
+PAGE
+under 120 words, for the host to know them by on their next visit: what they have handled, how they play, what is not known. Nothing about this machine, and nothing about what may come

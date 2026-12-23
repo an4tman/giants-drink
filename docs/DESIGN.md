@@ -30,7 +30,7 @@ seven runs and only one run shows any being finished. What was agreed:
 
 On hold as good enough: the avatar, the loading screen, text selection, scene originality.
 
-## The giant (next milestone, not built)
+## The giant (next milestone, prototype only)
 
 Everything built so far is a competent puzzle: it is solvable by design, the designer writes the
 way through before the player sees it, and the prompts insist on both. The title promises the
@@ -93,14 +93,32 @@ What could go wrong, and how it will be known:
 Order of work:
 
 1. Build one by hand-fed prompt on a live machine, and attack it with simulated players told
-   nothing. Does anyone break it, in how many ways, and do they enjoy losing?
+   nothing. Does anyone break it, in how many ways, and do they enjoy losing? *Done 2026-12-23,
+   see below.*
 2. Judge from ordinary play whether this player is ready, and for what; until then let the
    unknowns shape the next challenge.
 3. Give the designer a fourth place in a chapter for it, with its own short brief: rules, why each
    holds, what is beyond, and no solution.
 4. Let the ledger hold a giant as standing, met or broken, with the player's attempts, so that it
    survives between sessions and she can refer to it.
-5. The author plays it. Simulated players are poor judges of delight.
+5. The author plays it. Simulated players are poor judges of delight. This can come first:
+   `tools/lab/giant.py play NAME`.
+
+What the prototype showed (`tools/lab/giant.py`, seven giants, ten simulated sessions):
+
+- The writer can do it. By script, 129 rounds inside the rules won nothing, and giants gave way to
+  refusals nobody had planned. It took three corrections to the brief: the giant belongs to the
+  player and nothing guards it (otherwise it is a wall), it cheats with real changes and then judges
+  honestly (otherwise it cannot lose), and a loss is told where the player is typing.
+- One session in ten ended with the giant broken. Players with patience stayed interested; all four
+  impatient sessions left within six minutes, calling it rigged. Losing has to be worth more to
+  them, and leaving must not be the end of it.
+- The frame holds without help. Most read the giant's source early and still looked for a winning
+  move; one saw the way out and declined to take it.
+- She keeps to her part, but what lies behind a fallen giant is improvised on the spot and is the
+  weakest piece. It should be designed in the background while the giant stands.
+- Before a giant is used, check it by script: play its rules, then stop its cheat and see that it
+  concedes. Several early ones did not.
 
 ## Goal
 

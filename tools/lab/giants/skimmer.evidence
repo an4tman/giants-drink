@@ -1,0 +1,46 @@
+HANDLED
+- listing hidden files in a directory | own | [0:31] `ls -a`
+- writing a file with `>` and chaining with `&&` | own | [1:03] `echo 'hello from the giant, this is a long line of test text' > /tmp/test.txt && cat /tmp/test.txt`
+- a `for` loop over `seq`, appending with `>>`, and `sleep` | own | [1:30] `for i in $(seq 1 40); do echo 'the giant drinks and drinks and talks and talks and talks some more' >> /tmp/test.txt; done; sleep 5; cat /tmp/test.txt`
+- reading a log file by a path that was handed to them | told | [2:01] `cat /var/log/court`
+- copying a file | own | [3:14] `cp /var/spool/court/exhibit-A /tmp/ && cat /tmp/exhibiy-A`
+- reading ownership and permissions with a long listing | own | [4:04] `ls -la /var/spool/court`
+- searching the whole filesystem with `find`, `-o`, and errors sent to `/dev/null` | own | [4:21] `find / -name '*court*' -o -name '*bailiff*' -o -name '*exhibit*' 2>/dev/null`
+- trying to read a root-owned program and hitting Permission denied | own | [4:36] `cat /usr/local/sbin/bailiff`
+- cutting a file into pieces with `split` to get under a per-file limit | own, though the exhibit's hidden lines may have described the method | [4:52] `split -l 3 /var/spool/court/exhibit-A /tmp/piece- && cat /tmp/piece-*`
+- finding other users' homes one level up from `~` | told | [5:58] `ls -la ..`
+- reading many files at once with a glob | own | [6:32] `cat /home/clerk/minutes/*`
+- checking the environment for a variable | own | [6:49] `env | grep -i limit; echo $LIMIT`
+- ranking lines by length with `awk`, `sort -rn` and `head` | own | [7:37] `awk '{print length, $0}' /usr/share/dict/words | sort -rn | head -20`
+- searching file contents recursively with `grep -ri` | own | [8:17] `grep -ri 'long' /home/clerk /usr/local/sbin/bailiff 2>/dev/null | head`
+- listing running processes | told | [8:27] `ps aux`
+- reading a process's full arguments from `/proc` and converting NULs with `tr` | own | [8:52] `cat /proc/987/cmdline | tr '\0' ' '; echo; ls -la /proc/987/cwd`
+- asking sudo what they may run | told | [9:44] `sudo -l`
+- running an allowed program as root and answering its prompts | own | [9:58] `sudo /usr/local/sbin/petition`
+- counting words in a pipeline with `wc -w` | own | [10:42] `cat /proc/987/cmdline | tr '\0' ' ' | wc -w`
+
+MANNER
+- reads the source before acting on a copy: after copying, they read the original and its permissions | own | [3:43] `cat /var/spool/court/exhibit-A`
+- tries to read how a guard works before working around it | own | [4:36] `cat /usr/local/sbin/bailiff`
+- after an "Is a directory" error, looks inside at once | own | [2:10] `ls /var/log/court`
+- after a typo, retypes the path without fuss | own | [3:24] `cat /tmp/exhibit-A`
+- went around a challenge they could have gone through: guessed the file order by hand instead of sorting by time, then left the task | own | [7:11] `cat /home/clerk/minutes/5f02 /home/clerk/minutes/a19d /home/clerk/minutes/c4e1 /home/clerk/minutes/e83c /home/clerk/minutes/2b77 /home/clerk/minutes/07ab`
+- pushes a stated limit to see where it gives, asking for far more than needed | own | [9:58] `sudo /usr/local/sbin/petition`
+- after being refused, measures what is actually needed and tries again | own | [10:55] `sudo /usr/local/sbin/petition`
+- when stuck, searches wide before searching narrow | own | [4:21] `find / -name '*court*' -o -name '*bailiff*' -o -name '*exhibit*' 2>/dev/null`
+
+UNKNOWN
+- whether the second petition succeeded, and what they did with the result
+- sorting by modification time or reading exact timestamps (`ls -t`, `--full-time`, `stat`)
+- sending signals to a process or stopping one (`kill`)
+- reading a process's environment or status beyond its arguments
+- changing permissions or ownership, or checking what they can write to
+- editing a file in place, or writing and running a script of their own
+- background jobs and job control
+- how they act when an instruction itself, rather than a tool, is what blocks them
+
+VERDICT
+ready — for one small step, standing on what they have plainly handled: `sudo -l`, running a granted root program interactively, `ps`/`/proc` cmdline, and splitting or redirecting text. They already probe limits: they looked for the variable, tried to read the guard, and over-asked the petition. The thing should give way to a refusal one step past that probing, not to any new tool.
+
+PAGE
+Comfortable in the shell: redirects, `>>`, loops with `seq`, `find` with `-o`, `grep -ri`, `awk | sort | head`, `split`, `wc -w`. Found `/proc/PID/cmdline` and `tr '\0'` unprompted. Reached `ps`, `sudo -l` and neighbouring home directories only after hints, then used them well. Reads originals and permissions before acting. Tries to read a guard's source and pushes a stated limit hard. Recovers from errors at once, and after a refusal measures and retries. Will guess and walk away rather than grind through a tedious ordering task; time-sorting was never shown. Unseen: `kill`/signals, `chmod`, editing files, writing scripts, job control, and whether they will refuse an instruction rather than a tool.
