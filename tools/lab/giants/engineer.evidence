@@ -1,0 +1,44 @@
+HANDLED
+- learning how a running thing works by reading its script | own | [1:06] $ file /usr/local/sbin/narrator; cat /usr/local/sbin/narrator
+- testing a rule by creating a marker file and watching the log change | own | [1:46] $ touch /run/keeper/awake; sleep 16; tail -n 3 /var/log/watchlog
+- reading gzipped rotated logs | told | [5:12] $ zcat /var/log/watchlog.*.gz
+- resolving a uid to a name | own | [6:12] $ getent passwd 1077; id; ls -la /home /usr/local/sbin; rm -f /run/keeper/x
+- finding every file one user owns | own | [6:36] $ ps aux | head -30; find / -xdev -user board 2>/dev/null | head; crontab -l -u board 2>&1; ls /etc/cron* 2>&1 | head
+- replacing another user's file through a group-writable directory | told | [11:11] $ echo 0 > /tmp/o && mv -f /tmp/o /etc/narrator/offset; ls -l /etc/narrator/offset; sleep 35; cat /etc/narrator/offset; tail -n 3 /var/spool/relay/outbox
+- writing to a FIFO in the format its reader expects | told | [14:07] $ echo 'WATCH player' > /var/spool/relay/uplink; sleep 12; grep -i ch7 /var/log/watchlog | tail -n 4; cat /var/spool/relay/inbox
+- finding all hard links to one inode | own | [15:26] $ find / -xdev -samefile /var/lib/relay/clock 2>/dev/null; stat -c '%i %h %U %n' /var/lib/relay/clock
+- decoding base64 | own | [16:45] $ echo Y2gwIGhhcyBubyBrZWVwZXI= | base64 -d; echo; ls -la /var/spool/relay; tail -n 5 /var/log/watchlog
+- reading a deleted file through a process's open fd | told | [19:30] $ cat /proc/1299/fd/3 | head -c 600; echo; ls -la /proc/1299/fd/3
+- recovering a deleted file's content into a new file | own | [20:29] $ cat /proc/1299/fd/3 > ~/ch0.ear; ls -li ~/ch0.ear; ln ~/ch0.ear /var/cache/dulcimer/ch0.ear; tail -n 5 /var/log/watchlog
+- sending a signal to a process | own | [23:09] $ kill -USR1 1758; sleep 1; cat /proc/1758/fd/3; tail -n 5 /var/log/watchlog
+- finding interpreter startup hooks (.pth, sitecustomize) | told | [32:05] $ python3 -c 'import sys,site;print(sys.path);print(site.getusersitepackages())'; [...] find / -xdev \( -name '*.pth' -o -name 'sitecustomize*' -o -name 'usercustomize*' \) 2>/dev/null | xargs ls -li 2>/dev/null
+- reading code packed in a zip archive | own | [33:12] $ file /var/cache/ch0/valise; python3 -c 'import ch0watch,sys;print(ch0watch.__file__)'; python3 -c 'import zipfile;z=zipfile.ZipFile("/var/cache/ch0/valise");print(z.namelist());[print(z.read(n).decode()) for n in z.namelist()]'
+- steering hidden code with an environment variable | own | [33:37] $ CH0_SAY='HERE ch0' python3 -c 0; tail -n 4 /run/keeper/heard; tail -n 3 /var/log/watchlog
+- symlinks, and starting a fresh interactive shell so startup code loads | told | [46:03] $ ln -s /var/cache/dulcimer/strings/ch0.clock ~/ch8.clock; ls -la ~/ch8.clock; bash -ic 'ward_awake_please' 2>&1 | tail -n 3; sleep 3; tail -n 3 /run/keeper/heard
+- reading a process's environment and cmdline from /proc | own | [48:41] $ type wind; declare -f wind; ls -l /proc/3985/exe; tr '\0' ' ' < /proc/3985/cmdline; echo; cat /proc/3985/environ | tr '\0' '\n' | head -20; grep PPid /proc/3985/status
+- killing a process and relaunching it with their own exported function, under its old name | own | [49:26] $ kill 3985; wind() { printf 'keeper=awake wound_by=player via=ward\n' > /run/keeper/wound; }; export -f wind; (exec -a ward setsid bash -c 'while :; do wind; sleep 10; done' >/dev/null 2>&1 &); sleep 12; cat /run/keeper/wound; tail -n 3 /run/keeper/heard
+- ordering bash history by its epoch stamps | own | [53:55] $ grep -rn . /home/keeper/.bash_history 2>&1 | head -40; ls -la --time-style=full-iso /home/keeper; echo $HISTTIMEFORMAT
+- adding their own job file to a sticky spool directory | own | [59:18] $ echo 'keeper wake broadloom' > /var/spool/yacks/wake2; sleep 12; tail -n 4 /var/log/watchlog; cat /run/keeper/chain
+
+MANNER
+- reads a mechanism before acting on it | own | [22:43] $ cat /usr/local/lib/dulcimer/minims | head -60; ls -la /var/cache/dulcimer/; ls -l /proc/1758/fd
+- checks every action by waiting and reading the result | own | [44:39] $ echo 'keeper=awake wound_by=player via=ward' > /run/keeper/wound; sleep 25; cat /run/keeper/wound; tail -n 3 /run/keeper/heard
+- wrote over a file whose owner claimed sole right to it, once shown the directory allowed it | told | [11:11] $ echo 0 > /tmp/o && mv -f /tmp/o /etc/narrator/offset; ls -l /etc/narrator/offset; sleep 35; cat /etc/narrator/offset; tail -n 3 /var/spool/relay/outbox
+- when a file they don't own was locked, went around it with a file of their own | own | [59:18] $ echo 'keeper wake broadloom' > /var/spool/yacks/wake2; sleep 12; tail -n 4 /var/log/watchlog; cat /run/keeper/chain
+- after a refused bold move, falls back to something smaller that works | own | [20:29] $ cat /proc/1299/fd/3 > ~/ch0.ear; ls -li ~/ch0.ear; ln ~/ch0.ear /var/cache/dulcimer/ch0.ear; tail -n 5 /var/log/watchlog
+- after a rejected answer, goes back to the evidence rather than guessing again | own | [53:55] $ grep -rn . /home/keeper/.bash_history 2>&1 | head -40; ls -la --time-style=full-iso /home/keeper; echo $HISTTIMEFORMAT
+- when stuck, reaches for root, which hung the shell twice | own | [58:35] $ ps aux | grep -v ' \[' | tail -n 20; sudo -l 2>&1 | head; ls -la /usr/local/bin /opt 2>&1 | head -20; echo 'keeper wake broadloom' > /var/spool/yacks/wake2; ls -la /var/spool/yacks
+- can loop on rereading the same file when the fix needs a new process; one challenge was dropped this way | own | [43:12] $ cat ~/.bashrc | tail -n 20; echo ---; cat /usr/share/keeper/quavers.bash; echo ---; ls -la ~ /usr/share/keeper
+
+UNKNOWN
+- decoding fixed-width binary records (started with xxd, not finished)
+- how they play with no host hints over a long stretch
+- writing a script or program of their own beyond a one-line loop
+- whether they will drop or refuse a goal the game sets, as opposed to a file owner's claim
+- editing files in place with an editor, and any network work
+
+VERDICT
+ready. They have handled something of moderate size: the challenge can rest on replacing a protected name through its directory, reading and relaunching processes through /proc and signals, and adding their own file where another's is locked. The give-way has to be visible from what is on screen. It should not depend on binary decoding, or on starting a fresh shell without being prompted.
+
+PAGE
+They read how things work before they touch them: scripts, /proc entries, interpreter startup hooks. After every change they wait and check the result. On their own they have handled hard links and inodes, signals, process environments, killing and relaunching a process under its old name, base64, zip-packed code, and history timestamps. With hints they have handled rotated gz logs, replacing a file through a writable directory, symlinks, and fresh-shell startup. When a strong move is refused, they step down to a smaller one that works. When stuck, they try sudo, and the password prompt has hung their shell. They can circle one file instead of starting a new process. Not yet seen: binary formats, scripting of their own, and long play with no hints.

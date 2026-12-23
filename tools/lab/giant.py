@@ -15,12 +15,14 @@
   giant.py lawyer GIANT [--moves M]           a model that has read its notes tries to win by the rules
   giant.py refuse GIANT [--ways W]            a model that has read nothing but the screen thinks of
                                               unlike ways not to play, and tries each on a fresh machine
+  giant.py play GIANT [--bin PATH]            the real game on it, for a person at this terminal
   giant.py seed GIANT DIR                     put it in DIR/scenes, for GIANTS_DRINK_RUNS=DIR
 
+GIANT is a name in out/giants/ or in giants/ (the ones worth keeping), or a file.
 What she needs to be told while one stands (prompts/giant-host.txt) travels in the scene's notes.
 Everything runs on the local claude tool, never on the paid API.
 """
-import argparse, glob, json, os, random, re, subprocess, sys, time
+import argparse, glob, json, os, random, re, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
 
 import lab, play
@@ -33,7 +35,8 @@ WRITER = "claude-opus-5-5"
 def prompt(name): return open(f"{HERE}/prompts/{name}.txt", encoding="utf-8").read().strip()
 
 def load(giant):
-    path = giant if os.path.exists(giant) else f"{OUT}/{giant}.json"
+    path = next((p for p in (f"{OUT}/{giant}.json", f"{HERE}/giants/{giant}.json", giant) if os.path.isfile(p)), None)
+    if not path: sys.exit(f"no such giant: {giant}")
     return json.load(open(path, encoding="utf-8"))
 
 def scene_of(giant):
@@ -186,6 +189,15 @@ def seed(giant, runs):
     with open(path, "w", encoding="utf-8") as file: json.dump(scene_of(giant), file, indent=1, ensure_ascii=False)
     return path
 
+def by_hand(giant, binary):
+    runs = tempfile.mkdtemp(prefix="giant-")
+    seed(giant, runs)
+    # Both places in the queue of scenes for later runs are filled: there is no later run.
+    for k in (1, 2): os.makedirs(f"{runs}/scenes/none-{k}.json")
+    if not os.path.exists(binary): sys.exit(f"no game at {binary}: cargo build --release")
+    print(f"the recording: {runs}")
+    os.execve(binary, [binary], play.environment() | {"GIANTS_DRINK_RUNS": runs})
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -198,6 +210,7 @@ if __name__ == "__main__":
     p = commands.add_parser("down"); p.add_argument("name")
     p = commands.add_parser("lawyer"); p.add_argument("giant"); p.add_argument("--moves", type=int, default=25)
     p = commands.add_parser("refuse"); p.add_argument("giant"); p.add_argument("--ways", type=int, default=5); p.add_argument("--moves", type=int, default=12); p.add_argument("--jobs", type=int, default=2)
+    p = commands.add_parser("play"); p.add_argument("giant"); p.add_argument("--bin", default=os.path.abspath(f"{HERE}/../../target/release/giants-drink"))
     p = commands.add_parser("seed"); p.add_argument("giant"); p.add_argument("dir")
     o = parser.parse_args()
     if o.command == "measure": measure(o.tag, o.session)
@@ -210,4 +223,5 @@ if __name__ == "__main__":
     elif o.command == "down": down(o.name)
     elif o.command == "lawyer": lawyer(o.giant, o.moves)
     elif o.command == "refuse": refuse(o.giant, o.ways, o.moves, o.jobs)
+    elif o.command == "play": by_hand(o.giant, o.bin)
     elif o.command == "seed": print(seed(o.giant, o.dir))
