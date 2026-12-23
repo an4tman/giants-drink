@@ -7,8 +7,10 @@ and answers with what they type. It may get bored and leave.
 
   play.py run --bin PATH --persona X[,Y] --runs N --label NAME [--env K=V ...]
               [--visits K] [--minutes M] [--commands C] [--jobs J] [--size COLSxROWS]
+              [--scene FILE.json] [--page FILE]
       N sessions per persona (players/X.txt). --visits plays K in a row that share a runs folder,
-      so that Jane meets a returning player. A label is one build with one set of --env.
+      so that Jane meets a returning player. --scene starts the first visit on that
+      scene (`giant.py seed` makes one), --page gives Jane that page about the player. A label is one build with one set of --env.
   play.py report LABEL[,LABEL]    numbers from the recordings, side by side
   play.py judge LABEL[,LABEL] [--reps R]    blind judges read and score the transcripts
   play.py show SESSION [--public]   one session as text: LABEL/engineer-01, or any run folder
@@ -155,6 +157,11 @@ class Session:
         # with folders, which the game counts but cannot read.
         if self.visit == self.options.visits and not glob.glob(self.runs + "/scenes/*.json"):
             for k in (1, 2): os.makedirs(f"{self.runs}/scenes/none-{k}.json", exist_ok=True)
+        if self.visit == 1:
+            if self.options.scene:
+                os.makedirs(f"{self.runs}/scenes", exist_ok=True)
+                shutil.copy(self.options.scene, f"{self.runs}/scenes/00-seed.json")  # Taken first.
+            if self.options.page: shutil.copy(self.options.page, f"{self.runs}/player.md")
         config = os.path.join(self.folder, "tmux.conf")
         # remain-on-exit keeps the last words of a game that fails to start.
         with open(config, "w") as file:
@@ -335,10 +342,12 @@ def play_label(options):
     # A label stands for one build. It is copied, so that a rebuild during the runs changes nothing.
     built = hashlib.sha256(open(options.bin, "rb").read()).hexdigest()[:16]
     what = {"sha256": built, "env": sorted(options.env), "size": options.size}
+    for name in ("scene", "page"):
+        if getattr(options, name): what[name] = hashlib.sha256(open(getattr(options, name), "rb").read()).hexdigest()[:16]
     about, binary = f"{OUT}/{options.label}/label.json", f"{OUT}/{options.label}/giants-drink"
     if os.path.exists(about):
         was = json.load(open(about))
-        if {k: was.get(k) for k in what} != what: sys.exit(f"{options.label} was played with another build, --env or --size ({about}). Pick another label.")
+        if {k: was.get(k) for k in what | {"scene": 0, "page": 0}} != {"scene": None, "page": None} | what: sys.exit(f"{options.label} was played with another build, --env, --size, --scene or --page ({about}). Pick another label.")
     else:
         shutil.copy2(options.bin, binary)
         with open(about, "w") as file: json.dump(what | {"bin": os.path.abspath(options.bin)}, file, indent=1)
@@ -548,6 +557,7 @@ if __name__ == "__main__":
     p.add_argument("--visits", type=int, default=1); p.add_argument("--env", action="append", default=[], metavar="K=V")
     p.add_argument("--minutes", type=float, default=15); p.add_argument("--commands", type=int, default=60)
     p.add_argument("--jobs", type=int, default=4); p.add_argument("--size", default="120x36")
+    p.add_argument("--scene"); p.add_argument("--page")
     for name in ("report", "judge"): commands.add_parser(name).add_argument("labels")
     commands.choices["judge"].add_argument("--reps", type=int, default=2)
     p = commands.add_parser("show"); p.add_argument("session"); p.add_argument("--public", action="store_true", help="as a judge sees it")

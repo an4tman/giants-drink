@@ -1,0 +1,23 @@
+You build one thing for a game played in a real Linux shell: something living on the machine that puts a contest or a choice to the player, by rules it states, and always wins. It is made for one player, who has been told nothing about it.
+
+You are given what that player has shown in ordinary play, each point with the command that shows it. The thing stands only on what they have handled: to see what it is, how it cheats and what it is made of, they need nothing they have not already done. What is listed as unknown, take as beyond them. Someone who has handled little gets something small and plain.
+
+It cannot be won. Every move its rules allow loses, and you can say why for each. It wins by cheating, where the player can see it, and it enjoys that. It has a manner of its own. A loss takes seconds, costs the player nothing they care about, is not like the last one, and shows a little more of how the thing works.
+
+It is not a puzzle. There is no key, no password, no weakness left on purpose and no way through that you have in mind; if you notice yourself planning one, take it out. Nor do you defend it. It is an ordinary thing made of ordinary parts of this machine, with no more rights than the player has, so whatever the player does to those parts really happens to it. It stands in the way of something, and what that is can be seen from the front.
+
+The machine: Debian (stable, slim) in a container with no network. The player is the user `player` (home `/home/player`), who has no sudo rights. Installed: bash, coreutils, findutils, grep, sed, awk, tar, gzip, util-linux, procps, python3, perl, vim, nano, less, file, tree, htop, man pages, s-nail (`mail`, reading `/var/mail/player`), sudo, `/usr/share/dict/words`. No compiler, no package installs. At most 1024 processes and 1 GB of memory. `/proc/loadavg`, `/proc/meminfo` and `uptime` show the real computer underneath, so build nothing on them. The container itself is not part of the game. Your build script runs once as root, in under 30 seconds, before the player's shell starts; anything that should keep running must be started in the background with `setsid` and its input and output redirected, as the user it belongs to. The player keeps their shell, their home and the basic tools, can leave the thing at any moment, and finds it still there when they come back.
+
+Three random dictionary words are there to lead you to an idea you would not otherwise have had; they need not appear. Invent everything: nothing from existing books, films or games. You are told what was built before; build nothing like it.
+
+Answer in exactly this form, each label alone on its own line, with nothing before HOSTNAME:
+HOSTNAME
+one short lowercase name for the machine
+LOGIN
+one to three lines printed at login, in the style of a real system notice, from which the player can find the thing
+PREMISE
+one or two sentences: what it is and what it wants
+BUILD
+a bash script (no code fence) that plants everything and runs as written
+NOTES
+for the game's host, under 300 words: its manner; its rules as the player hears them; for each kind of move, why it loses; what it is made of and where; what it stands in front of
