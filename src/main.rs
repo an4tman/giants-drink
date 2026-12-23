@@ -519,6 +519,8 @@ async fn run(
     // runs: she gets one look in the middle of it, and the usual one when it stops.
     let mut waiting_since = Instant::now();
     let mut looked_midway = false;
+    // The look she is waiting for was brought on by a command ending and not by a key.
+    let mut by_itself = false;
 
     // Jane is also woken when the player sits idle at a prompt: soon if most of what they have
     // tried lately failed, since a beginner left alone with that gives up. Anyone else is
@@ -613,6 +615,7 @@ async fn run(
                     if key.code == KeyCode::Enter {
                         if awaiting_quiet.is_none() {
                             awaiting_quiet = Some(false);
+                            by_itself = false;
                             waiting_since = Instant::now();
                             looked_midway = false;
                         }
@@ -716,7 +719,14 @@ async fn run(
                             digest::Mark::Finished(status) => record.event("prompt_status", json!({ "exit": status })),
                             _ => {}
                         }
-                        tracker.on_mark(mark, now);
+                        // Jane looks after each Enter; a command that ends later, or was typed ahead
+                        // while another ran, has to be brought to her as well.
+                        if tracker.on_mark(mark, now) && awaiting_quiet.is_none() {
+                            awaiting_quiet = Some(false);
+                            by_itself = true;
+                            waiting_since = now;
+                            looked_midway = false;
+                        }
                     }
                     last_activity = now;
                     last_output = now;
@@ -771,7 +781,11 @@ async fn run(
                         if !session_start && jane_enabled {
                             avatar.appear(area);
                         }
-                        let trigger = if session_start { jane::Trigger::SessionStart } else { jane::Trigger::Enter };
+                        let trigger = match (session_start, by_itself) {
+                            (true, _) => jane::Trigger::SessionStart,
+                            (false, true) => jane::Trigger::Finished,
+                            (false, false) => jane::Trigger::Enter,
+                        };
                         let news = suggestion_report(&mut suggestion_news, suggestion.as_ref());
                         observe(&observe_tx, record, parser.screen(), &mut tracker, trigger, news);
                     } else if !session_start && !looked_midway && waiting_since.elapsed() > Duration::from_secs(10) {

@@ -431,7 +431,7 @@ def report(labels):
         rows.append(("  " + {"helped": "solved with help"}.get(key, key), [spread([s["n"][key] if s["n"]["marked"] else None for s in group]) for group in found.values()]))
     row("suggestions shown", n("shown")); row("  taken with Tab", n("accepted")); row("  typed out by hand", n("by_hand"))
     row("Jane spoke, times per command", lambda s: ratio(s["n"]["says"], s["n"]["commands"]), "{:.2f}")
-    total("  after: Enter / stall / design", lambda ns: " / ".join(str(sum(x["says_by"][k] for x in ns)) for k in ("enter", "stall", "design")))
+    total("  after: Enter / command end / stall / design", lambda ns: " / ".join(str(sum(x["says_by"][k] for x in ns)) for k in ("enter", "finished", "stall", "design")))
     total("  stalls, and those she spoke at", lambda ns: f"{sum(x['stalls'] for x in ns)}, {sum(x['stalls_spoken'] for x in ns)}")
     waits = lambda ns: [w for x in ns for w in x["waits"]]
     total("Enter to her first word, s: median", lambda ns: f"{statistics.median(waits(ns)):.1f} (longest {max(waits(ns)):.0f}, n {len(waits(ns))})" if waits(ns) else "-")

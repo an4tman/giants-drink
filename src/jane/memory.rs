@@ -172,6 +172,10 @@ impl Ledger {
             self.names_in_play()
         );
         if self.challenges.last().is_some_and(|challenge| challenge.outcome == Outcome::Started) {
+            // A design takes a minute. A player who finishes to silence takes it for the end.
+            if !designing && self.waiting.is_none() {
+                text.push_str(" Ask for the next design while they are still at this one, once you have seen how they take to it: it takes about a minute, and nobody should finish to find nothing there.");
+            }
             return text;
         }
         text.push_str(if designing {
@@ -372,7 +376,8 @@ mod tests {
         let mut ledger = Ledger::default();
         ledger.designed(plan(Place::Opens));
         ledger.mark(&report("a", Outcome::Started)).unwrap();
-        assert!(ledger.state(false).ends_with("In play: `a`."));
+        assert!(ledger.state(false).contains("while they are still at this one"));
+        assert!(ledger.state(true).ends_with("In play: `a`."));
         ledger.mark(&report("a", Outcome::Solved)).unwrap();
         assert!(ledger.state(false).contains("1 solved") && ledger.state(false).contains("ask for the next one"));
         assert!(ledger.state(true).contains("under way."));

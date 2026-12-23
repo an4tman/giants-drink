@@ -198,7 +198,9 @@ impl Tracker {
         }
     }
 
-    pub fn on_mark(&mut self, mark: Mark, now: Instant) {
+    /// Takes one mark. True when a command has just finished: the screen now holds something
+    /// that Jane may not have been shown, even if no key was pressed for it.
+    pub fn on_mark(&mut self, mark: Mark, now: Instant) -> bool {
         self.marks_seen = true;
         match mark {
             Mark::PromptStart => {}
@@ -208,7 +210,26 @@ impl Tracker {
             }
             Mark::CommandStart(text) => {
                 self.prompt = None;
-                if self.awaiting {
+                if !self.awaiting {
+                    // Typed ahead while the last command ran: no key was seen for it at a prompt.
+                    self.commands.push(Command {
+                        text,
+                        entered: now,
+                        wait: None,
+                        typing: None,
+                        since_previous: self.previous_enter.map(|previous| secs(previous, now)),
+                        erases: 0,
+                        tabs: 0,
+                        history: 0,
+                        suggested: false,
+                        started: true,
+                        exit: None,
+                        finished: None,
+                        reported: false,
+                        reported_finish: false,
+                    });
+                    self.awaiting = true;
+                } else {
                     if let Some(command) = self.commands.last_mut() {
                         command.started = true;
                         if text.is_some() {
@@ -219,13 +240,14 @@ impl Tracker {
             }
             Mark::Finished(status) => {
                 if !self.awaiting {
-                    return; // A redrawn prompt (Ctrl-C, startup): not news.
+                    return false; // A redrawn prompt (Ctrl-C, startup): not news.
                 }
                 self.awaiting = false;
-                let Some(command) = self.commands.pop() else { return };
+                let Some(command) = self.commands.pop() else { return false };
                 if command.started {
                     self.previous_enter = Some(command.entered);
                     self.commands.push(Command { exit: status, finished: Some(now), ..command });
+                    return true;
                 } else {
                     // Bash ran nothing: a comment or an empty line. Keep its corrections for the next.
                     match self.comment.take() {
@@ -238,6 +260,7 @@ impl Tracker {
                 }
             }
         }
+        false
     }
 
     /// Without marks: the shell has gone quiet after an Enter, so assume a prompt.
@@ -615,6 +638,25 @@ mod tests {
             tr.on_mark(Mark::Finished(Some(0)), t0);
         }
         assert_eq!(tr.report(t0), "- typed `# are you there?`: a comment, so the shell ran nothing\n- 1 Enter on an empty line");
+    }
+
+    #[test]
+    fn a_command_typed_ahead_is_reported_and_its_end_is_news() {
+        let t0 = Instant::now();
+        let at = |s: f64| t0 + Duration::from_secs_f64(s);
+        let mut tr = Tracker::new();
+        prompt_at(&mut tr, 0, t0);
+        tr.on_key(KeyKind::Text, true, true, t0);
+        tr.on_key(KeyKind::Enter, true, false, t0);
+        tr.on_mark(Mark::CommandStart(Some("sleep 9".into())), t0);
+        tr.report(at(1.0));
+        tr.on_key(KeyKind::Enter, false, false, at(5.0)); // Typed into the running program.
+        assert!(tr.on_mark(Mark::Finished(Some(0)), at(9.0)));
+        tr.on_mark(Mark::PromptEnd { row: 1, col: 18, scrolled: 0 }, at(9.0));
+        tr.on_mark(Mark::CommandStart(Some("cat x".into())), at(9.0));
+        assert!(tr.on_mark(Mark::Finished(Some(0)), at(9.0)));
+        assert!(!tr.on_mark(Mark::Finished(Some(0)), at(9.5)), "a redrawn prompt");
+        assert_eq!(tr.report(at(10.0)), "- earlier `sleep 9` finished: exit 0 after 9s\n- `cat x`: exit 0 · 9s since previous command · no corrections");
     }
 
     #[test]

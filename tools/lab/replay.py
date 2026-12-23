@@ -282,7 +282,7 @@ def numbers(play):
             n["by_hand"] += bool(after and after["text"].split() == m["command"].split())
     n["reasons"] = [m["reason"] for m in offers if m["action"] == "shown" and m.get("reason")]
     n["says"] = len(says)
-    n["says_by"] = {k: sum(m["trigger"] == k for m in says) for k in ("enter", "stall", "design", "session_start")}
+    n["says_by"] = {k: sum(m["trigger"] == k for m in says) for k in ("enter", "finished", "stall", "design", "session_start")}
     n["stalls"] = sum(turn["trigger"] == "stall" for turn in turns)
     n["stalls_spoken"] = sum(turn["trigger"] == "stall" and bool(turn["says"]) for turn in turns)
     # From Enter to her first word about it. A suggestion that waited for an empty line is not

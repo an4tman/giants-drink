@@ -37,6 +37,8 @@ pub use scene::*;
 pub enum Trigger {
     SessionStart,
     Enter,
+    /// A command ended some time after its Enter, or was typed ahead while another ran.
+    Finished,
     /// The player has sat at the prompt with no keys and no output.
     Stall {
         idle_secs: u64,
@@ -50,6 +52,7 @@ impl Trigger {
         match self {
             Trigger::SessionStart => "session_start",
             Trigger::Enter => "enter",
+            Trigger::Finished => "finished",
             Trigger::Stall { .. } => "stall",
         }
     }
@@ -73,8 +76,9 @@ impl Observation {
     pub fn absorb(&mut self, older: Observation) {
         // A stall that overtook a command she has not seen yet is not news of its own: the
         // player may have asked her something and be waiting for the answer.
-        if older.trigger == Trigger::Enter {
-            self.trigger = Trigger::Enter;
+        let stalled = matches!(self.trigger, Trigger::Stall { .. });
+        if older.trigger == Trigger::Enter || (stalled && older.trigger == Trigger::Finished) {
+            self.trigger = older.trigger.clone();
         }
         if let Some(old) = older.suggestion {
             self.suggestion = Some(match self.suggestion.take() {
@@ -374,6 +378,7 @@ pub fn describe(observation: &Observation) -> String {
             );
         }
         Trigger::Enter => format!("[the player pressed Enter{note}]"),
+        Trigger::Finished => format!("[a command has finished{note}]"),
         Trigger::Stall { idle_secs, partial } => {
             let line = match partial.as_deref() {
                 None => "an empty line".to_string(),
