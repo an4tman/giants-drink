@@ -26,7 +26,7 @@ pub const LINES: [&str; 6] = [
     "don't look in `/var/tmp`. i mean it. mostly.",
     "you keep reaching for `find`. interesting.",
     "nicely done. i moved something while you were busy; `diff` could tell you what, if you knew where to look.",
-    "try `grep -r jane /etc 2>/dev/null` and pretend you aren't curious.",
+    "try `grep -r me /etc 2>/dev/null` and pretend you aren't curious.",
 ];
 const SHEET_KEYS: &str = " tab stage   up/down scroll   r reload file   p snapshot   q quit";
 const STAGE_KEYS: &str = " tab sheet  s say  m mood  f form  g grow  e restart  t think  d deep  o text  c cursor  r reload  p snap  q";

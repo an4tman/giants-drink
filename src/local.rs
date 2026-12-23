@@ -170,8 +170,8 @@ pub struct Session {
     lines: tokio::io::Lines<BufReader<tokio::process::ChildStdout>>,
 }
 
-/// The name `claude` gives the bridge's tools: `mcp__jane__say` and so on.
-pub const SERVER: &str = "jane";
+/// The name `claude` gives the bridge's tools: `mcp__game__say` and so on.
+pub const SERVER: &str = "game";
 
 impl Session {
     pub fn start(system: &str, model: &str, effort: &str, socket: &Path, tools: &[&str]) -> Result<Self, String> {
@@ -369,7 +369,7 @@ mod tests {
     fn a_reply_is_gathered_from_the_event_stream() {
         let mut reply = Reply::default();
         assert!(absorb(r#"{"type":"system","subtype":"init"}"#, &mut reply).is_none());
-        assert!(absorb(r#"{"type":"assistant","message":{"model":"m","usage":{"input_tokens":3,"output_tokens":4},"content":[{"type":"text","text":"po"},{"type":"tool_use","name":"mcp__jane__say","input":{"text":"hi"}}]}}"#, &mut reply).is_none());
+        assert!(absorb(r#"{"type":"assistant","message":{"model":"m","usage":{"input_tokens":3,"output_tokens":4},"content":[{"type":"text","text":"po"},{"type":"tool_use","name":"mcp__game__say","input":{"text":"hi"}}]}}"#, &mut reply).is_none());
         assert!(absorb(r#"{"type":"assistant","message":{"usage":{"input_tokens":2,"cache_read_input_tokens":10,"cache_creation_input_tokens":1,"output_tokens":2},"content":[{"type":"text","text":"ng"}]}}"#, &mut reply).is_none());
         assert_eq!(absorb(r#"{"type":"result","subtype":"success","is_error":false,"stop_reason":"end_turn","usage":{"output_tokens":9}}"#, &mut reply), Some(Ok(())));
         assert_eq!((reply.text.as_str(), reply.output_tokens, reply.tool_calls.len()), ("pong", 9, 1));

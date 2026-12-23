@@ -23,7 +23,63 @@ seven runs and only one run shows any being finished. What was agreed:
 6. **Changes are judged by play.** A simulated player plays whole sessions of the real game;
    what counts is challenges finished, answers given away, and when and why the player leaves.
 
+7. **She has no name** (2026-12-23). Nothing the player or the model reads gives her one. "Jane" in
+   this document and in the code is a working label from before that.
+8. **The game has to earn its title** (2026-12-23). See "The giant" below: it is the next
+   milestone.
+
 On hold as good enough: the avatar, the loading screen, text selection, scene originality.
+
+## The giant (next milestone, not built)
+
+Everything built so far is a competent puzzle: it is solvable by design, the designer writes the
+way through before the player sees it, and the prompts insist on both. The title promises the
+opposite: a situation that cannot be won as it is put to the player, and gives way only when they
+stop accepting how it was put.
+
+What makes something a giant and not a hard puzzle:
+
+- **It is truly unwinnable on its own terms.** It offers choices or a contest with rules, and
+  every move inside those rules loses. The designer proves that, where today it proves a solution.
+- **Nobody has written down the answer.** A planned trick would be one more lock with a key. The
+  designer supplies the rules, why each of them holds, and what lies beyond; what the player does
+  about it is theirs. She judges one thing only: did they play the game or refuse it?
+- **The refusal is real.** The giant is made of things on the machine (processes, files, clocks,
+  permissions, the terminal, what it believes about the player), so it can be lied to, starved,
+  replaced, stopped or gone around. Whatever really works, counts, and she never patches it to
+  save her plan.
+- **Losing is part of the pleasure.** Each loss is quick, costs nothing that matters, is different
+  from the last, and shows a little more of how the giant works.
+- **She does not help.** Her usual rule, that repeated failure earns a hint, is wrong here. She
+  may taunt, and she answers a direct question honestly, including "can this be won?"; she never
+  points outside the frame.
+- **It waits.** It is never the only thing to do. It stands in a place the player can leave and
+  return to, across sessions, and is still there when they have learned something new.
+- **Beating it changes where they are.** What was behind it is a part of the machine they have
+  never seen, shaped by how they broke through. This is what the largest turns should be.
+
+Hard limits: the machine stays usable, and the container is not part of the frame. Getting out of
+it onto the real computer is never a way to win and is never hinted at.
+
+What could go wrong, and how it will be known:
+
+- *It reads as broken or unfair, and they leave.* The likeliest failure. The giant has to be seen
+  to cheat, by something that is clearly enjoying it.
+- *The model quietly makes it winnable,* or leads the player to the trick it has in mind. Measure
+  in transcripts: moves inside the rules that were allowed to win, and anything she said that
+  points outside them.
+- *It comes too early.* It needs a player who has shown they know what a process and a file
+  permission are. For a newcomer the frame is smaller, and so is the giant.
+
+Order of work:
+
+1. Build one by hand-fed prompt on a live machine, and attack it with simulated players told
+   nothing. Does anyone break it, in how many ways, and do they enjoy losing?
+2. Give the designer a fourth place in a chapter for it, with its own short brief: rules, why each
+   holds, what is beyond, and no solution.
+3. Let the ledger hold a giant as standing, met or broken, with the player's attempts, so that it
+   survives between sessions and she can refer to it.
+4. The author plays it. Simulated players are poor judges of delight.
 
 ## Goal
 
@@ -105,7 +161,7 @@ Tested by driving the game inside tmux, not yet in a real terminal window by han
 
 ### 3. The game loop
 - A deliberate difficulty ladder for Jane to climb, from first commands upwards.
-- Challenges that reward breaking the frame, and Jane recognising when the player has.
+- The giant: an unwinnable situation the player has to refuse. See its own section above.
 - Two speeds: a small fast model for banter, a larger one planning the next challenge.
 - Richer avatar: more expressions, entrances, reactions tied to what happens on screen.
 - More ways for Jane to act: tamper with output, write to the player's screen, change the
@@ -229,7 +285,7 @@ tells her to read the first commands as evidence of confident or tentative play.
   lost); a cell with nothing in it is left alone. She moves and bobs in half-row steps.
 - The file has a palette, mood tints and recolours, and face patches laid over each body,
   so a new expression is a small patch, not a redrawn body.
-- She is a face Jane has chosen to wear, as in the books, and nothing but a face: brows,
+- She is a face she has chosen to wear, and nothing but a face: brows,
   eyes and a mouth of light drawn straight over the terminal, with no head, outline or
   background, so every pixel goes to expression (16x14 pixels, 16x7 cells). She is all one
   family of blues. Mood shows in her face alone; only the bubble's bar is tinted with it.

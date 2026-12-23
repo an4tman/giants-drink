@@ -531,7 +531,7 @@ mod tests {
             let script = match count.fetch_add(1, Ordering::SeqCst) {
                 0 => format!(
                     r#"read a; echo '{done}'; read b
-                    echo '{{"type":"assistant","message":{{"model":"m","content":[{{"type":"tool_use","name":"mcp__jane__world_exec","input":{{"command":"mkdir /srv/door"}}}}]}}}}'
+                    echo '{{"type":"assistant","message":{{"model":"m","content":[{{"type":"tool_use","name":"mcp__game__world_exec","input":{{"command":"mkdir /srv/door"}}}}]}}}}'
                     echo '{{"type":"user","message":{{"content":[{{"type":"tool_result","content":[{{"type":"text","text":"[exit 0]"}}]}}]}}}}'"#
                 ),
                 _ => format!("while read a; do echo \"$a\" >> {}; echo '{done}'; done", path.display()),

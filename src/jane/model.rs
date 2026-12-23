@@ -124,7 +124,7 @@ pub fn unreachable(error: &str) -> String {
         let short: String = error.chars().take(70).collect();
         format!("the model could not be reached ({short})")
     };
-    format!("Jane has gone quiet: {why}. The shell still works.")
+    format!("She has gone quiet: {why}. The shell still works.")
 }
 
 #[cfg(test)]

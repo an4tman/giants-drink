@@ -65,7 +65,7 @@ fn plan_of(design: &str) -> Plan {
 pub(super) async fn design(backend: &Backend, record: &Recorder, ledger: &Mutex<Ledger>, brief: Design) -> Result<String, String> {
     let words = random_words().await.map(|words| format!("\n\nWords: {words}.")).unwrap_or_default();
     let ask = format!(
-        "Jane's page about the player from earlier visits:\n{}\n\nThe player today:\n{}\n\nThe machine as it stands:\n{}\n\nChallenges this session:\n{}{words}\n\nTricks already used on this player: {}",
+        "Her page about the player from earlier visits:\n{}\n\nThe player today:\n{}\n\nThe machine as it stands:\n{}\n\nChallenges this session:\n{}{words}\n\nTricks already used on this player: {}",
         page().unwrap_or_else(|| "none yet".into()),
         brief.player,
         brief.state,

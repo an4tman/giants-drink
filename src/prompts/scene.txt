@@ -16,4 +16,4 @@ one or two sentences: the hidden explanation
 BUILD
 a bash script (no code fence) that plants everything
 NOTES
-for Jane, under {NOTES} words: each wrong detail, where it lives and which command reveals it, and the threads left loose
+for the game's host, under {NOTES} words: each wrong detail, where it lives and which command reveals it, and the threads left loose
