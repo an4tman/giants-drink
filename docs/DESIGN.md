@@ -61,6 +61,21 @@ What makes something a giant and not a hard puzzle:
 - **Beating it changes where they are.** What was behind it is a part of the machine they have
   never seen, shaped by how they broke through. This is what the largest turns should be.
 
+**First, know the player.** Agreed 2026-12-23: no giant is made until ordinary play has shown what
+this player can do. There is no test, no question and no mention of it; the challenges before it
+are the evaluation.
+
+- What counts is what they did, tied to the command that shows it: what they have handled on the
+  machine, whether they read how a thing works before acting on it, whether they have ever gone
+  around a challenge when they could have gone through it, and how they take losing. What has not
+  been seen is unknown, which is not the same as unable.
+- A giant stands only on things this player has already handled. Then refusing it is within their
+  reach, and what stops them is the frame and not a gap in what they know. A newcomer's giant is
+  small, and it is not withheld from them for ever.
+- If too much is unknown, the next ordinary challenge is one that would show it, and is as much
+  fun as any other.
+- What is learned goes on the page about the player, so a returning player is not measured again.
+
 Hard limits: the machine stays usable, and the container is not part of the frame. Getting out of
 it onto the real computer is never a way to win and is never hinted at.
 
@@ -71,18 +86,21 @@ What could go wrong, and how it will be known:
 - *The model quietly makes it winnable,* or leads the player to the trick it has in mind. Measure
   in transcripts: moves inside the rules that were allowed to win, and anything she said that
   points outside them.
-- *It comes too early.* It needs a player who has shown they know what a process and a file
-  permission are. For a newcomer the frame is smaller, and so is the giant.
+- *It comes too early, or is the wrong size.* Then they are beaten by what they do not know, and
+  no idea of theirs could have helped. Measure: did what broke it, or could have, lie within what
+  they had shown before it stood up?
 
 Order of work:
 
 1. Build one by hand-fed prompt on a live machine, and attack it with simulated players told
    nothing. Does anyone break it, in how many ways, and do they enjoy losing?
-2. Give the designer a fourth place in a chapter for it, with its own short brief: rules, why each
+2. Judge from ordinary play whether this player is ready, and for what; until then let the
+   unknowns shape the next challenge.
+3. Give the designer a fourth place in a chapter for it, with its own short brief: rules, why each
    holds, what is beyond, and no solution.
-3. Let the ledger hold a giant as standing, met or broken, with the player's attempts, so that it
+4. Let the ledger hold a giant as standing, met or broken, with the player's attempts, so that it
    survives between sessions and she can refer to it.
-4. The author plays it. Simulated players are poor judges of delight.
+5. The author plays it. Simulated players are poor judges of delight.
 
 ## Goal
 
