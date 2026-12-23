@@ -11,20 +11,17 @@ pub(super) const PROGRESS: &str = "Record where a challenge stands: when you hav
              make the call in the same turn as the event. Say `solved` only for what the screen shows they did.";
 pub(super) const REMEMBER: &str = "Rewrite your page about this player. It is all you will know of them on their next visit. Send the \
              whole page each time: what you send replaces what was there, so carry over what still holds and correct what \
-             does not. Rewrite it when a challenge ends and whenever they show or tell you something new about \
+             does not. If someone else has sat down at the keyboard, keep what you know of each of them. The machine will be \
+             a new one next time, so leave this one out. Rewrite the page when a challenge ends and whenever they show or tell you something new about \
              themselves; they may leave without warning. The page is about play only: no secrets, no personal details, nothing \
              they typed that looks like a password or a key. They can read it.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub(super) enum Outcome {
-    /// Built, and in the player's path
     Started,
-    /// Finished by the player's own work
     Solved,
-    /// Finished only after you gave them the command
     Helped,
-    /// Given up, or overtaken by something else
     Dropped,
 }
 
@@ -47,6 +44,7 @@ impl Outcome {
 pub(super) struct Progress {
     /// A short name for the challenge, the same one each time you mention it
     pub(super) name: String,
+    /// `started`: built, and in the player's path. `solved`: finished by their own work. `helped`: finished only after you gave them the command. `dropped`: given up, or overtaken by something else
     pub(super) outcome: Outcome,
     /// One line. When it ends: what the player actually did, or why it was dropped. When it starts: what is asked of them
     #[serde(default)]
@@ -296,7 +294,7 @@ pub(super) fn write_page(notes: &str) -> Result<(String, bool), String> {
 pub(super) fn page_section() -> String {
     let page = page().unwrap_or_else(|| "none yet: you have not met.".into());
     format!(
-        "\n\nYour page about the player, as you last left it with `remember`. It is evidence from earlier visits, and may be out of date or about someone other than the person now at the keyboard.\n{page}"
+        "Your page about the player, as you last left it with `remember`. It is evidence from earlier visits, and may be out of date or about someone other than the person now at the keyboard.\n{page}"
     )
 }
 

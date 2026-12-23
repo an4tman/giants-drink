@@ -107,8 +107,7 @@ pub fn system_prompt(scene: Option<&Scene>) -> String {
         prompt.push('\n');
         prompt.push_str(FORKS);
     }
-    prompt.push_str(&memory::page_section());
-    prompt
+    format!("{}\n\n{}", prompt.trim_end(), memory::page_section())
 }
 
 pub fn prompt_variant() -> String {
@@ -572,5 +571,6 @@ mod tests {
         let prompt = system_prompt(Some(&scene));
         assert!(prompt.contains("the sea") && !prompt.contains("dead.letter"));
         assert!(system_prompt(None).contains("dead.letter"));
+        assert!(prompt.contains("Your page about the player"));
     }
 }
