@@ -1,23 +1,23 @@
-//! What Jane keeps: the ledger of this session's challenges, which says where the story
-//! stands, and the page about the player, which outlives the session.
+//! What Jane keeps: the ledger of the challenges on this machine, which says where the story
+//! stands, and the page about the player, which outlives the machine.
 
 use std::path::Path;
 
 use schemars::JsonSchema;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 pub(super) const PROGRESS: &str = "Record where a challenge stands: when you have built it and it lies in the player's path, \
              and again when it ends. The designer plans from this record and sees nothing you leave out of it, so \
              make the call in the same turn as the event. Say `solved` only for what the screen shows they did.";
-pub(super) const REMEMBER: &str = "Rewrite your page about this player. It is all you will know of them on their next visit. Send the \
+pub(super) const REMEMBER: &str = "Rewrite your page about this player. It is all you will know of them on another machine. Send the \
              whole page each time: what you send replaces what was there, so carry over what still holds and correct what \
-             does not. If someone else has sat down at the keyboard, keep what you know of each of them. The machine will be \
-             a new one next time, so leave this one and its puzzles out. Rewrite the page when a challenge ends and whenever \
+             does not. If someone else has sat down at the keyboard, keep what you know of each of them. \
+             Leave this machine and its puzzles out. Rewrite the page when a challenge ends and whenever \
              they show you something new about how they play; they may leave without warning. The page is about how they play and nothing else: leave out names, family, \
              work and the rest of their life even if they tell you, and anything they typed that looks like a password or a \
              key. They can read it.";
 
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub(super) enum Outcome {
     Started,
@@ -59,7 +59,7 @@ pub(super) struct Remember {
 }
 
 /// Where a challenge sits in its chapter.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub(super) enum Place {
     Opens,
     Deepens,
@@ -68,13 +68,14 @@ pub(super) enum Place {
 
 /// What the ledger keeps of a design: its place, the question its chapter asks, and what it
 /// leaves the player with.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(super) struct Plan {
     pub(super) place: Place,
     pub(super) question: String,
     pub(super) next: String,
 }
 
+#[derive(Clone, Serialize, Deserialize)]
 struct Challenge {
     name: String,
     outcome: Outcome,
@@ -83,8 +84,8 @@ struct Challenge {
     plan: Option<Plan>,
 }
 
-/// This session's challenges, in the order they were started.
-#[derive(Default)]
+/// The challenges on this machine, over all visits, in the order they were started.
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub(super) struct Ledger {
     challenges: Vec<Challenge>,
     /// The latest design, until a challenge is started: that one is taken to be it.
@@ -103,6 +104,11 @@ impl Ledger {
     /// A design has come back. One that was never started is forgotten.
     pub(super) fn designed(&mut self, plan: Plan) {
         self.waiting = Some(plan);
+    }
+
+    /// The last challenge has ended and no other has started since.
+    pub(super) fn between(&self) -> bool {
+        self.challenges.last().is_some_and(|challenge| challenge.outcome.finished())
     }
 
     fn in_play(&self) -> impl Iterator<Item = &Challenge> {
@@ -167,7 +173,7 @@ impl Ledger {
     pub(super) fn state(&self, designing: bool) -> String {
         let count = |outcome| self.challenges.iter().filter(|challenge| challenge.outcome == outcome).count();
         let mut text = format!(
-            "Recorded. This session: {} solved, {} helped, {} dropped. In play: {}.",
+            "Recorded. On this machine: {} solved, {} helped, {} dropped. In play: {}.",
             count(Outcome::Solved),
             count(Outcome::Helped),
             count(Outcome::Dropped),
@@ -306,12 +312,13 @@ pub(super) fn write_page(notes: &str) -> Result<(String, bool), String> {
     write_page_in(&crate::record::runs_dir(), notes)
 }
 
+/// What leads in the page in Jane's prompt. All before it is the game's own.
+pub(super) const PAGE_INTRO: &str = "Your page about the player, as you last left it with `remember`. It is evidence from earlier visits, and may be out of date or about someone other than the person now at the keyboard.";
+
 /// The end of Jane's prompt: what she knows of the player before they have done anything.
 pub(super) fn page_section() -> String {
     let page = page().unwrap_or_else(|| "none yet: you have not met.".into());
-    format!(
-        "Your page about the player, as you last left it with `remember`. It is evidence from earlier visits, and may be out of date or about someone other than the person now at the keyboard.\n{page}"
-    )
+    format!("{PAGE_INTRO}\n{page}")
 }
 
 #[cfg(test)]
@@ -405,6 +412,20 @@ mod tests {
         assert!(!ledger.state(true).contains("chapter's turn"));
         ledger.designed(plan(Place::Deepens));
         assert!(ledger.state(false).contains("waiting to be built"));
+    }
+
+    #[test]
+    fn a_ledger_that_was_put_away_carries_on() {
+        let mut ledger = Ledger::default();
+        play(&mut ledger, "one", Place::Opens, Outcome::Solved);
+        play(&mut ledger, "two", Place::Turns, Outcome::Helped);
+        ledger.designed(plan(Place::Opens));
+        assert!(ledger.between());
+        let text = serde_json::to_string(&ledger).unwrap();
+        let mut back: Ledger = serde_json::from_str(&text).unwrap();
+        assert_eq!((back.story(), back.state(false)), (ledger.story(), ledger.state(false)));
+        back.mark(&report("three", Outcome::Started)).unwrap();
+        assert!(!back.between() && back.challenges[2].plan.is_some());
     }
 
     #[test]

@@ -7,6 +7,7 @@ mod jane;
 mod keys;
 mod loading;
 mod local;
+mod machine;
 mod pace;
 mod record;
 mod select;
@@ -33,7 +34,7 @@ use ratatui::layout::Rect;
 use serde_json::json;
 use tokio::sync::mpsc;
 
-use crate::record::Recorder;
+use crate::{machine::{Keeper, Machine, Trouble}, record::Recorder};
 
 pub enum AppEvent {
     ShellOutput(Vec<u8>),
@@ -179,10 +180,31 @@ async fn main() -> Result<()> {
     }
 
     let (sprites, _) = sprites::load()?;
+    // The machine is kept from one play to the next when Jane is there to keep it going.
+    let mut plan = Plan { image, jane_enabled, demo, keeper: None, fresh: std::env::args().nth(1).as_deref() == Some("new"), word: None };
+    let keeps = jane_enabled && !demo && !stock_scene();
+    if keeps {
+        let (opened, problem) = Keeper::open(&record::runs_dir())?;
+        plan.word = problem;
+        match opened {
+            machine::Opened::Mine(keeper) => plan.keeper = Some(keeper),
+            machine::Opened::Taken if plan.fresh => anyhow::bail!("another game is using the machine; leave that one first"),
+            machine::Opened::Taken => {
+                plan.word = Some("Another game is using your machine. This one is thrown away when you leave.".into());
+            }
+        }
+    } else if plan.fresh {
+        anyhow::bail!("only the machine of a game with Jane and a written scene is kept, so there is none to replace");
+    }
+    if plan.fresh && plan.keeper.as_ref().and_then(Keeper::machine).is_some_and(|machine| machine.built) && !agreed_to_lose_it()? {
+        println!("Your machine is as you left it.");
+        return Ok(());
+    }
+    let image = plan.image.clone();
     let record = start_recording(&image, jane_enabled);
     let mut terminal = ratatui::init();
     let result = match capture_input() {
-        Ok(()) => run(&mut terminal, &image, jane_enabled, demo, sprites, &record).await,
+        Ok(()) => run(&mut terminal, plan, sprites, &record).await,
         Err(error) => Err(error.into()),
     };
     release_input();
@@ -190,6 +212,7 @@ async fn main() -> Result<()> {
 
     let reason = match &result {
         Ok(End::Quit) => "quit (F12)".to_string(),
+        Ok(End::Closed) => "the terminal was closed".to_string(),
         Ok(End::ShellExited(_)) => "shell exited".to_string(),
         Err(error) => format!("error: {error:#}"),
     };
@@ -201,12 +224,63 @@ async fn main() -> Result<()> {
     match result {
         Ok(End::ShellExited(Some(last_screen))) => {
             // The shell died straight away; show why (for example, the image is missing).
-            eprintln!("{last_screen}");
+            eprintln!("{}", last_screen.text);
+            if last_screen.kept {
+                eprintln!("\nThe shell exited at once. If it does so every time, `giants-drink new` starts another machine.");
+                std::process::exit(1);
+            }
             eprintln!("\nThe shell exited at once. Build the world first: docker build -t {image} world && docker build --target blank -t {image}:blank world");
             std::process::exit(1);
         }
         Ok(_) => Ok(()),
         Err(error) => Err(error),
+    }
+}
+
+/// What is to be played, settled before the screen is taken over.
+struct Plan {
+    image: String,
+    jane_enabled: bool,
+    demo: bool,
+    /// The kept machine, if this game has it.
+    keeper: Option<Keeper>,
+    /// A new machine was asked for.
+    fresh: bool,
+    /// Something the player should know about their machine.
+    word: Option<String>,
+}
+
+fn stock_scene() -> bool {
+    std::env::var("GIANTS_DRINK_SCENE").as_deref() == Ok("stock")
+}
+
+/// Asks before the player's machine, and all they made in it, is removed.
+fn agreed_to_lose_it() -> std::io::Result<bool> {
+    print!("This removes your machine and everything on it. Start a new one? [y/N] ");
+    std::io::Write::flush(&mut std::io::stdout())?;
+    let mut answer = String::new();
+    std::io::stdin().read_line(&mut answer)?;
+    Ok(matches!(answer.trim().to_lowercase().as_str(), "y" | "yes"))
+}
+
+/// The player's terminal has been closed, or the game told to stop. Without this the game would
+/// die where it stands, with the machine running and Jane's last turn unsaved.
+struct Closing {
+    hangup: tokio::signal::unix::Signal,
+    terminate: tokio::signal::unix::Signal,
+}
+
+impl Closing {
+    fn listen() -> std::io::Result<Self> {
+        use tokio::signal::unix::{SignalKind, signal};
+        Ok(Self { hangup: signal(SignalKind::hangup())?, terminate: signal(SignalKind::terminate())? })
+    }
+
+    async fn told(&mut self) {
+        tokio::select! {
+            _ = self.hangup.recv() => {}
+            _ = self.terminate.recv() => {}
+        }
     }
 }
 
@@ -285,8 +359,15 @@ fn suggestion_report(news: &mut Option<String>, current: Option<&ghost::Ghost>) 
 /// How a run ended.
 enum End {
     Quit,
+    /// From outside: see `Closing`.
+    Closed,
     /// The shell exited; with its last screen if it died straight away.
-    ShellExited(Option<String>),
+    ShellExited(Option<LastScreen>),
+}
+
+struct LastScreen {
+    text: String,
+    kept: bool,
 }
 
 async fn preview_loading(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
@@ -322,6 +403,7 @@ async fn preview_loading(terminal: &mut ratatui::DefaultTerminal) -> Result<()> 
 /// built): when it came up, and the lines of its log once they are chosen.
 struct Loading {
     began: Instant,
+    closing: Closing,
     /// Lines being written for this run by the small model, until they arrive or are given up on.
     writing: Option<tokio::task::JoinHandle<Option<Vec<String>>>>,
     /// When the log starts (milliseconds since `began`) and what it says.
@@ -339,8 +421,8 @@ impl Loading {
     }
 }
 
-/// Runs `work` while the loading screen plays. `None` if the player quit (F12 or Ctrl-C)
-/// before it finished.
+/// Runs `work` while the loading screen plays. `None` if the player quit (F12 or Ctrl-C) or was
+/// cut off before it finished.
 async fn connecting_while<T>(
     terminal: &mut ratatui::DefaultTerminal,
     state: &mut Loading,
@@ -354,6 +436,7 @@ async fn connecting_while<T>(
     loop {
         tokio::select! {
             done = &mut work => return Ok(Some(done)),
+            () = state.closing.told() => return Ok(None),
             fresh = async { state.writing.as_mut().expect("checked").await }, if state.writing.is_some() => {
                 state.settle(fresh.ok().flatten());
             }
@@ -409,7 +492,7 @@ fn start_recording(image: &str, jane_enabled: bool) -> Recorder {
         start_unix: unix,
         model: jane::model(),
         prompt_variant: jane::prompt_variant().to_string(),
-        system_prompt: jane::system_prompt(None),
+        system_prompt: jane::system_prompt(None, false),
         git_commit: record::GIT_COMMIT.to_string(),
         terminal: record::Size { cols, rows },
         image: image.to_string(),
@@ -425,14 +508,49 @@ fn start_recording(image: &str, jane_enabled: bool) -> Recorder {
     }
 }
 
-async fn run(
-    terminal: &mut ratatui::DefaultTerminal,
-    image: &str,
-    jane_enabled: bool,
-    demo: bool,
-    sprites: sprites::SpriteSet,
-    record: &Recorder,
-) -> Result<End> {
+/// The kept machine, started and in the state it will be in when its shell is let go.
+struct Woken {
+    shell: shell::Shell,
+    machine: Machine,
+    account: String,
+    /// Something that ran before does not run now, so Jane goes first.
+    wait: bool,
+}
+
+/// Starts the kept machine. What it cannot do is told in the error.
+async fn wake(keeper: &Keeper, machine: Machine, area: Rect, output: mpsc::Sender<AppEvent>, record: &Recorder) -> Result<Woken, Trouble> {
+    let mut machine = machine;
+    let seen = machine::start(&machine).await?;
+    // From here on, whatever happens, dropping `shell` switches the machine off again.
+    let shell = shell::Shell::kept_machine(area, &machine.container, output).map_err(|error| Trouble::NoDocker(format!("{error:#}")))?;
+    // A machine that was still running after a crash shows better than the last note what was
+    // on it, unless that crash was in the middle of the last awakening.
+    if seen.is_some() && !machine.waking {
+        machine.running = seen;
+    }
+    let booted = machine::boot(&machine.container).await;
+    let now = machine::running(&machine.container).await.unwrap_or_default();
+    let wait = machine.running.iter().flat_map(|before| machine::lost(before, &now)).any(|process| !process.terminal);
+    let account = machine::account(&machine, booted.as_deref(), &now, wait);
+    record.event("machine", json!({ "kind": "resumed", "container": machine.container, "left": machine.left, "cut_off": machine.open, "boot": booted, "before": machine.running, "now": now }));
+    let running = machine.running.clone();
+    let saved = keeper.save(|kept| {
+        kept.open = true;
+        kept.waking = true;
+        kept.running = running;
+    });
+    if let Err(error) = saved {
+        record.event("error", json!({ "message": format!("the machine's file could not be saved: {error}") }));
+    }
+    Ok(Woken { shell, machine, account, wait })
+}
+
+/// The longest Jane may hold the player up after a start. The machine itself lets the shell go
+/// after two minutes, so this has to be well under that.
+const AWAKENING: Duration = Duration::from_secs(60);
+
+async fn run(terminal: &mut ratatui::DefaultTerminal, plan: Plan, sprites: sprites::SpriteSet, record: &Recorder) -> Result<End> {
+    let Plan { image, jane_enabled, demo, mut keeper, fresh, mut word } = plan;
     let size = terminal.size()?;
     let mut area = Rect::new(0, 0, size.width, size.height);
 
@@ -447,56 +565,142 @@ async fn run(
         digest::Marks::default(),
     );
     let mut tracker = digest::Tracker::new();
-    // With Jane awake, the scene is written fresh for each run and built into a blank machine
-    // before the player's shell starts. The wait is dressed as a connection being made.
-    let began = Instant::now();
-    let mut state = Loading { began, writing: None, lines: None };
-    // A scene written ahead by an earlier run is used at once; otherwise one is written now.
-    let mut scene = if jane_enabled {
-        match jane::take_scene(record) {
-            Some(scene) => Some(scene),
+    let mut state = Loading { began: Instant::now(), closing: Closing::listen()?, writing: None, lines: None };
+
+    // The machine of the last visit, if there is one and it comes up.
+    let mut woken = None;
+    let last = keeper.as_ref().and_then(Keeper::machine).filter(|machine| machine.built && !fresh);
+    if let (Some(keeper), Some(machine)) = (&keeper, last) {
+        state.lines = Some((loading::LOG_STARTS, loading::WAKING.map(str::to_string).to_vec()));
+        let container = machine.container.clone();
+        let outcome = connecting_while(terminal, &mut state, None, wake(keeper, machine, area, shell_tx.clone(), record)).await?;
+        match outcome {
             None => {
-                // The small model writes this wait's log lines while the scene is written.
-                let for_lines = record.clone();
-                state.writing = Some(tokio::spawn(async move { jane::loading_lines(&for_lines).await }));
-                match connecting_while(terminal, &mut state, None, jane::write_scene(record, jane::Pace::Waiting)).await? {
-                    Some(scene) => scene,
-                    None => return Ok(End::Quit),
-                }
+                // Perhaps in the middle of being started, when nothing else would stop it.
+                machine::stop(&container, false);
+                return Ok(End::Quit);
+            }
+            Some(Ok(up)) => woken = Some(up),
+            Some(Err(Trouble::NoDocker(why))) => anyhow::bail!("{why}"),
+            Some(Err(Trouble::Gone)) => {
+                record.event("machine", json!({ "kind": "gone", "container": container }));
+                word = Some("Your machine is gone: its container was removed. This is a new one.".into());
+            }
+            Some(Err(Trouble::WillNotStart(why))) => {
+                record.event("machine", json!({ "kind": "will not start", "container": container, "why": why }));
+                keeper.put_aside();
+                word = Some(format!("Your machine would not start, so this is a new one. The old one is still there, as the container {container}."));
             }
         }
-    } else {
-        None
-    };
+    }
+
     let blank = std::env::var("GIANTS_DRINK_BLANK_IMAGE").unwrap_or_else(|_| format!("{image}:blank"));
-    if jane_enabled && std::env::var("GIANTS_DRINK_SCENE").as_deref() != Ok("stock") {
-        // And one is written in the background for a later run.
-        tokio::spawn(jane::prepare_next(record.clone(), blank.clone()));
-    }
-    let mut shell = match &scene {
-        Some(written) => {
-            shell::Shell::spawn(area.height, area.width, &blank, &written.hostname, true, shell_tx)?
+    let (scene, back, mut shell) = match woken {
+        Some(Woken { mut shell, machine, account, wait }) => {
+            tokio::spawn(jane::prepare_next(record.clone(), blank));
+            jane::recall_scene(&machine.scene);
+            let (ready, done) = tokio::sync::oneshot::channel();
+            let back = jane::Back { account, ready: wait.then_some(ready) };
+            if !wait {
+                machine::release(&shell.container).await;
+                shell.released = true;
+            }
+            (Some(machine.scene), Some((back, done)), shell)
         }
-        None => shell::Shell::spawn(area.height, area.width, image, "outpost", false, shell_tx)?,
+        None => {
+            // With Jane awake, the scene is written fresh for each run and built into a blank machine
+            // before the player's shell starts. The wait is dressed as a connection being made.
+            // A scene written ahead by an earlier run is used at once; otherwise one is written now.
+            state.lines = None;
+            state.began = Instant::now();
+            let mut scene = if jane_enabled {
+                match jane::take_scene(record) {
+                    Some(scene) => Some(scene),
+                    None => {
+                        // The small model writes this wait's log lines while the scene is written.
+                        let for_lines = record.clone();
+                        state.writing = Some(tokio::spawn(async move { jane::loading_lines(&for_lines).await }));
+                        match connecting_while(terminal, &mut state, None, jane::write_scene(record, jane::Pace::Waiting)).await? {
+                            Some(scene) => scene,
+                            None => return Ok(End::Quit),
+                        }
+                    }
+                }
+            } else {
+                None
+            };
+            if jane_enabled && !stock_scene() {
+                // And one is written in the background for a later run.
+                tokio::spawn(jane::prepare_next(record.clone(), blank.clone()));
+            }
+            // Only a written scene is kept. What was kept before stays until its place is taken.
+            if scene.is_none() && keeper.take().is_some() && fresh {
+                word = Some("No new machine could be made. This one is thrown away when you leave; yours is as you left it.".into());
+            }
+            let mut shell = match &scene {
+                Some(written) => {
+                    let named = match &keeper {
+                        Some(keeper) => {
+                            let machine = Machine::new(written.clone());
+                            let name = machine.container.clone();
+                            keeper.replace(machine)?;
+                            Some(name)
+                        }
+                        None => None,
+                    };
+                    shell::Shell::new_machine(area, &blank, &written.hostname, true, named.as_deref(), shell_tx)?
+                }
+                None => shell::Shell::new_machine(area, &image, "outpost", false, None, shell_tx)?,
+            };
+            record.event("machine", json!({ "kind": if keeper.is_some() { "new" } else { "throwaway" }, "container": shell.container }));
+            if let Some(written) = scene.as_mut() {
+                let container = shell.container.clone();
+                let building = Some(state.began.elapsed());
+                let built = connecting_while(terminal, &mut state, building, async {
+                    // Give docker a moment to have the container up before the first exec.
+                    tokio::time::sleep(Duration::from_millis(700)).await;
+                    jane::build_scene(&container, written, record).await;
+                    machine::release(&container).await;
+                })
+                .await?;
+                if built.is_none() {
+                    return Ok(End::Quit);
+                }
+                shell.released = true;
+                if let Some(keeper) = &keeper {
+                    shell.kept = true;
+                    keeper.save(|machine| {
+                        machine.built = true;
+                        machine.scene = written.clone();
+                    })?;
+                }
+            }
+            (scene, None, shell)
+        }
     };
-    if let Some(written) = scene.as_mut() {
-        let container = shell.container.clone();
-        let built = connecting_while(terminal, &mut state, Some(began.elapsed()), async {
-            // Give docker a moment to have the container up before the first exec.
-            tokio::time::sleep(Duration::from_millis(700)).await;
-            jane::build_scene(&container, written, record).await
-        })
-        .await?;
-        if built.is_none() {
-            return Ok(End::Quit);
-        }
-    }
-    let started = Instant::now();
 
     let (observe_tx, observe_rx) = mpsc::unbounded_channel();
-    if jane_enabled {
-        tokio::spawn(jane::run(shell.container.clone(), observe_rx, app_tx.clone(), record.clone(), scene.clone()));
+    let (stop_jane, stop) = tokio::sync::oneshot::channel();
+    let (back, ready) = back.unzip();
+    let jane = jane_enabled.then(|| {
+        let start = jane::Start { container: shell.container.clone(), scene, keeper: keeper.clone(), back, stop };
+        tokio::spawn(jane::run(start, observe_rx, app_tx.clone(), record.clone()))
+    });
+    if let Some(ready) = ready.filter(|_| !shell.released) {
+        let container = shell.container.clone();
+        let waited = connecting_while(terminal, &mut state, None, async {
+            let _ = tokio::time::timeout(AWAKENING, ready).await;
+            machine::release(&container).await;
+        })
+        .await?;
+        if waited.is_none() {
+            leave(jane, stop_jane, keeper, &shell, 0).await;
+            return Ok(End::Quit);
+        }
+        shell.released = true;
     }
+    let started = Instant::now();
+    let mut closing = state.closing;
 
     let mut avatar = sprite::Avatar::new(sprites);
     // Text picked out with the mouse, and the count of quick clicks that picks words and lines.
@@ -504,7 +708,13 @@ async fn run(
     let mut clicks = select::Clicks::default();
     let mut shown = ratatui::buffer::Buffer::empty(area);
     // A line from the game itself, not from Jane, and when it was raised.
-    let mut notice: Option<(String, Instant)> = None;
+    let mut notice: Option<(String, Instant)> = word.map(|word| (word, Instant::now()));
+    if let Some((line, _)) = &notice {
+        record.event("notice", json!({ "text": line }));
+    }
+    if let Some(said) = keeper.as_ref().and_then(Keeper::machine).map(|machine| machine.said).filter(|said| *said > 0) {
+        avatar.come_back(said, area);
+    }
     if demo {
         avatar.say("this is only a test. carry on.", sprite::Mood::Amused, area);
         // And a canned suggestion, held until the first prompt is empty.
@@ -551,13 +761,14 @@ async fn run(
     let mut tick = tokio::time::interval(Duration::from_millis(50));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
-    loop {
+    let end = loop {
         tokio::select! {
+            () = closing.told() => break Ok(End::Closed),
             Some(Ok(event)) = events.next() => match event {
                 Event::Key(key) if key.kind != KeyEventKind::Release => {
                     if key.code == KeyCode::F(12) {
                         record.event("key", json!({ "name": "F12", "bytes": "", "note": "quit" }));
-                        return Ok(End::Quit);
+                        break Ok(End::Quit);
                     }
                     selection = None;
                     // Paging through the scrollback is reading, not typing: it reaches neither
@@ -744,11 +955,14 @@ async fn run(
                 }
                 AppEvent::ShellExited => {
                     let quick = started.elapsed() < Duration::from_secs(3);
-                    return Ok(End::ShellExited(quick.then(|| parser.screen().contents())));
+                    break Ok(End::ShellExited(quick.then(|| LastScreen { text: parser.screen().contents(), kept: shell.kept })));
                 }
                 AppEvent::JaneSay { text, mood } => {
                     last_said = Instant::now();
                     avatar.say(&text, mood, area);
+                    if let Some(keeper) = &keeper {
+                        keeper.note(|machine| machine.said = avatar.spoken());
+                    }
                 }
                 AppEvent::BetweenChallenges(now) => between = now,
                 AppEvent::Suggest { command, comment, mood, teaching, reply } => {
@@ -878,7 +1092,7 @@ async fn run(
                         || scrolled_note.is_some_and(|note| note.contains((column, row).into()))
                 };
                 avatar.update(area, cursor_shown.unwrap_or(area.height.saturating_sub(1)), &occupied);
-                terminal.draw(|frame| {
+                let drawn = terminal.draw(|frame| {
                     let screen = parser.screen();
                     term::draw(screen, frame.buffer_mut(), area);
                     if let Some(offer) = suggestion.as_ref().filter(|offer| offer.visible) {
@@ -904,8 +1118,46 @@ async fn run(
                     if let Some(row) = cursor_shown.filter(|_| !screen.hide_cursor()) {
                         frame.set_cursor_position((cursor_col, row));
                     }
-                })?;
+                });
+                if let Err(error) = drawn {
+                    break Err(error.into());
+                }
             }
         }
+    };
+
+    // The last thing the player did, if Jane has not been shown it yet.
+    if awaiting_quiet == Some(false) {
+        parser.screen_mut().set_scrollback(0);
+        observe(&observe_tx, record, parser.screen(), &mut tracker, jane::Trigger::Enter, None);
     }
+    leave(jane, stop_jane, keeper, &shell, avatar.spoken()).await;
+    end
+}
+
+/// Notes what Jane knows and what is running, before the machine is switched off (which happens
+/// when `shell` is dropped). No model is asked and nothing here waits for long: the player is
+/// on their way out.
+async fn leave(
+    jane: Option<tokio::task::JoinHandle<()>>,
+    stop: tokio::sync::oneshot::Sender<()>,
+    keeper: Option<Keeper>,
+    shell: &shell::Shell,
+    said: u32,
+) {
+    let Some(keeper) = keeper else { return };
+    let _ = stop.send(());
+    if let Some(jane) = jane {
+        let _ = tokio::time::timeout(Duration::from_secs(2), jane).await;
+    }
+    // Nothing is found if the player left by ending the shell, which is the machine's first
+    // process: then the look taken after Jane's last turn stands.
+    let running = machine::running(&shell.container).await;
+    let _ = keeper.save(|machine| {
+        machine.open = false;
+        machine.said = machine.said.max(said);
+        if running.is_some() && !machine.waking {
+            machine.running = running;
+        }
+    });
 }

@@ -12,9 +12,9 @@ use anthropic::{
     },
 };
 use schemars::JsonSchema;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
-use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
+use tokio::sync::{mpsc::{UnboundedReceiver, UnboundedSender}, oneshot};
 
 mod brain;
 mod design;
@@ -23,8 +23,8 @@ mod model;
 mod scene;
 mod words;
 
-use crate::{AppEvent, record::Recorder, sprite::Mood};
-use brain::{Brain, End};
+use crate::{AppEvent, machine::{Keeper, Machine}, record::Recorder, sprite::Mood};
+use brain::{Brain, End, Saved};
 use design::{Design, design};
 pub use design::try_design;
 use memory::{Ledger, PROGRESS, Progress, REMEMBER, Remember};
@@ -112,6 +112,9 @@ const STOCK_SCENE: &str = include_str!("prompts/stock-scene.txt");
 const LONG: &str = include_str!("prompts/jane-long.txt");
 const LONG_AFTER_WRITTEN: &str = "\n\nNone of this is a puzzle yet and none of it is yours to explain; change or remove any of it, and decide for yourself what you are to this premise. The player's first few commands are your evidence. Someone who opens with confident reconnaissance has already met some of the wrong details; someone who types tentatively, or types words that are not commands, is new here. Let that decide what your first challenge is and how hard, and build it from the threads they have touched. Everything after that is yours to invent.";
 
+/// How the machine lives, when it is one that is kept.
+const KEPT: &str = "The machine is switched off whenever the player leaves and started again when they come back: files stay, processes do not. At each start `/etc/rc.local`, if there is one and it is executable, is run as root.";
+
 /// An experiment on top of the long prompt.
 const FORKS: &str = include_str!("prompts/forks.txt");
 
@@ -124,12 +127,13 @@ pub fn prompt_variant() -> &'static str {
     }
 }
 
-/// Jane's prompt: the part that is always true, then the scene this run plays in.
-pub fn system_prompt(scene: Option<&Scene>) -> String {
-    prompt(prompt_variant(), scene)
+/// Jane's prompt: the part that is always true, then the scene this run plays in, whether the
+/// machine is kept, and last her page about the player.
+pub fn system_prompt(scene: Option<&Scene>, kept: bool) -> String {
+    prompt(prompt_variant(), scene, kept)
 }
 
-fn prompt(variant: &str, scene: Option<&Scene>) -> String {
+fn prompt(variant: &str, scene: Option<&Scene>, kept: bool) -> String {
     let facts = match scene {
         None => STOCK_SCENE.trim_end().to_string(),
         Some(scene) => format!(
@@ -138,6 +142,7 @@ fn prompt(variant: &str, scene: Option<&Scene>) -> String {
         ),
     };
     let page = memory::page_section();
+    let page = if kept { format!("{KEPT}\n\n{page}") } else { page };
     if variant == "short" {
         return format!("{PROMPT}\nStarting state: {facts}\n\n{page}");
     }
@@ -423,13 +428,51 @@ struct Ctx {
     ledger: std::sync::Arc<std::sync::Mutex<Ledger>>,
 }
 
-pub async fn run(
-    container: String,
-    mut observations: UnboundedReceiver<Observation>,
-    tx: UnboundedSender<AppEvent>,
-    record: Recorder,
-    scene: Option<Scene>,
-) {
+/// What Jane keeps of a machine between visits.
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Mind {
+    ledger: Ledger,
+    talk: Option<Saved>,
+    /// The page about the player as she last knew it.
+    page: Option<String>,
+    /// A design was being worked out, or had not reached her.
+    designing: bool,
+}
+
+/// What Jane is given to begin with.
+pub struct Start {
+    pub container: String,
+    pub scene: Option<Scene>,
+    /// The machine's file, if it is one that is kept.
+    pub keeper: Option<Keeper>,
+    /// If the machine has been off: what she is told of it.
+    pub back: Option<Back>,
+    /// Fires when the player leaves. She then saves what she knows and is done.
+    pub stop: oneshot::Receiver<()>,
+}
+
+pub struct Back {
+    pub account: String,
+    /// Set if the player is held up until she has seen to the machine: it fires when she has.
+    pub ready: Option<oneshot::Sender<()>>,
+}
+
+/// Saves what Jane knows. `also` changes what else is known of the machine.
+fn save(keeper: &Keeper, ctx: &Ctx, brain: &Brain, designing: bool, also: impl FnOnce(&mut Machine)) {
+    let mind = Mind { ledger: ctx.ledger.lock().unwrap().clone(), talk: Some(brain.saved()), page: memory::page(), designing };
+    let saved = keeper.save(|machine| {
+        machine.mind = mind;
+        also(machine);
+    });
+    if let Err(error) = saved {
+        log(&format!("not saved: {error}"));
+        ctx.record.event("error", json!({ "message": format!("the machine's file could not be saved: {error}") }));
+    }
+}
+
+pub async fn run(start: Start, mut observations: UnboundedReceiver<Observation>, tx: UnboundedSender<AppEvent>, record: Recorder) {
+    let Start { container, scene, keeper, back, mut stop } = start;
     let backend = match Backend::from_env() {
         Ok(backend) => backend,
         Err(error) => {
@@ -456,10 +499,10 @@ pub async fn run(
         look: Default::default(),
         ledger: Default::default(),
     };
+    let kept = keeper.is_some();
     let mut brain = match &ctx.backend {
         Backend::Api(client) => {
             let mut params = MessageCreateParams::new(model, Vec::<BetaMessageParam>::new(), 16000)
-                .system(system_prompt(scene.as_ref()))
                 .output_config(BetaOutputConfig::new().effort(BetaEffortLevel::Low))
                 .cache_control(BetaCacheControl::ephemeral())
                 .add_beta("server-side-fallback-2026-07-01")
@@ -471,7 +514,7 @@ pub async fn run(
                 .add_tool(BetaTool::for_type::<Design>("design").description(DESIGN))
                 .add_tool(BetaTool::for_type::<Progress>("progress").description(PROGRESS))
                 .add_tool(BetaTool::for_type::<Remember>("remember").description(REMEMBER));
-            Brain::api(client.clone(), params)
+            Brain::api(client.clone(), params, move || system_prompt(scene.as_ref(), kept))
         }
         Backend::Local => {
             // `claude` reaches her tools through the bridge, which calls back here.
@@ -481,8 +524,8 @@ pub async fn run(
                 let ctx = tools.clone();
                 async move { run_named_tool(&ctx, &name, &input).await }
             }));
-            let system = system_prompt(scene.as_ref());
             Brain::local(move || {
+                let system = system_prompt(scene.as_ref(), kept);
                 let names: Vec<&str> = tool_specs().iter().map(|tool| tool.name).collect();
                 crate::local::Session::start(&system, &model, "low", &socket, &names)
             })
@@ -491,11 +534,37 @@ pub async fn run(
     let (tx, record) = (&ctx.tx, &ctx.record);
     let mut said_unreachable: Option<Instant> = None;
 
-    loop {
+    // A machine that has been off: she takes up where she was, and hears what happened since.
+    let mut due = None;
+    let mut ready = None;
+    if let (Some(back), Some(machine)) = (back, keeper.as_ref().and_then(Keeper::machine)) {
+        let Mind { ledger, talk, page, designing } = machine.mind;
+        let _ = tx.send(AppEvent::BetweenChallenges(ledger.between()));
+        *ctx.ledger.lock().unwrap() = ledger;
+        let exact = talk.is_some_and(|talk| brain.take_up(talk));
+        let mut account = back.account;
+        if designing {
+            account.push_str("\n\n[The design you had asked for was lost when the player left.]");
+        }
+        // The player may have rewritten it, which is their right.
+        let now = memory::page();
+        if exact && now != page {
+            account.push_str(&format!("\n\n[Your page about the player has been changed since you wrote it. It now reads:]\n{}", now.as_deref().unwrap_or("(gone)")));
+        }
+        log("the machine is back");
+        record.event("returned", json!({ "text": account, "word_for_word": exact, "waiting": back.ready.is_some() }));
+        ready = back.ready;
+        if ready.is_some() { due = Some(account) } else { brain.mention(account) }
+    }
+
+    let undelivered = |designs: &UnboundedReceiver<_>| ctx.designing.load(std::sync::atomic::Ordering::SeqCst) || !designs.is_empty();
+    let in_a_turn = loop {
         // A turn starts with something the player did, or with a design coming back.
-        let text = tokio::select! {
+        let text = if let Some(account) = due.take() { account } else { tokio::select! {
+            biased;
+            _ = &mut stop => break false,
             observation = observations.recv() => {
-                let Some(mut observation) = observation else { break };
+                let Some(mut observation) = observation else { break false };
                 // If the player ran several commands while Jane was busy, only the latest screen matters.
                 let mut merged = 1;
                 while let Ok(mut newer) = observations.try_recv() {
@@ -525,9 +594,16 @@ pub async fn run(
                 record.event("design_delivered", json!({ "text": text }));
                 text
             }
-        };
+        } };
         let _ = tx.send(AppEvent::JaneThinking(true));
-        match brain.think(&ctx, text).await {
+        let end = tokio::select! {
+            // In this order, so that what she was to be told is in the conversation in any case.
+            biased;
+            end = brain.think(&ctx, text) => end,
+            _ = &mut stop => break true,
+        };
+        let done = matches!(end, Ok(End::Done));
+        match end {
             Ok(End::Done) => {}
             Ok(End::CutShort(why)) => {
                 log(&format!("turn cut short: {why}"));
@@ -544,11 +620,50 @@ pub async fn run(
             }
         }
         let _ = tx.send(AppEvent::JaneThinking(false));
+        // Whatever came of the turn, the player waits no longer.
+        if let Some(ready) = ready.take() {
+            let _ = ready.send(());
+        }
+        // After every turn, because a power cut gives no warning.
+        if let Some(keeper) = &keeper {
+            let running = crate::machine::running(&ctx.container).await;
+            save(keeper, &ctx, &brain, undelivered(&designs_ready), |machine| {
+                machine.waking &= !done;
+                if running.is_some() && !machine.waking {
+                    machine.running = running;
+                }
+            });
+        }
         // What the player does meanwhile waits in the channel, as during a turn.
         if brain.full() {
-            brain.hand_over(&ctx).await;
+            tokio::select! {
+                () = brain.hand_over(&ctx) => {}
+                // The conversation was saved just now, and half a handover is worth nothing.
+                _ = &mut stop => return,
+            }
+            if let Some(keeper) = &keeper {
+                save(keeper, &ctx, &brain, undelivered(&designs_ready), |_| {});
+            }
         }
+    };
+
+    // The player has left.
+    let Some(keeper) = keeper else { return };
+    if in_a_turn {
+        brain.cut_off();
     }
+    // The last thing they did, if she was never shown it.
+    let mut unseen: Option<Observation> = None;
+    while let Ok(mut newer) = observations.try_recv() {
+        if let Some(older) = unseen.take() {
+            newer.absorb(older);
+        }
+        unseen = Some(newer);
+    }
+    if let Some(observation) = unseen {
+        brain.overhear(describe(&observation));
+    }
+    save(&keeper, &ctx, &brain, undelivered(&designs_ready), |_| {});
 }
 
 const WORLD_EXEC: &str = "Run a bash command as root inside the player's machine and get its output. \
@@ -592,9 +707,9 @@ mod tests {
     #[test]
     fn the_prompt_carries_a_written_scene_in_place_of_the_stock_one() {
         let scene = Scene { hostname: "tide".into(), premise: "the sea".into(), ..Default::default() };
-        let prompt = system_prompt(Some(&scene));
+        let prompt = system_prompt(Some(&scene), false);
         assert!(prompt.contains("the sea") && !prompt.contains("dead.letter"));
-        assert!(system_prompt(None).contains("dead.letter"));
+        assert!(system_prompt(None, false).contains("dead.letter"));
         assert!(prompt.contains("Your page about the player"));
     }
 
@@ -602,12 +717,12 @@ mod tests {
     fn every_prompt_carries_the_scene_once() {
         let scene = Scene { premise: "the sea".into(), ..Default::default() };
         for variant in ["short", "long", "forks"] {
-            assert_eq!(prompt(variant, None).matches("dead.letter` is still there").count(), 1, "{variant}");
-            assert_eq!(prompt(variant, Some(&scene)).matches("the sea").count(), 1, "{variant}");
-            assert_eq!(prompt(variant, None).matches("Starting state:").count(), 1, "{variant}");
-            assert!(!prompt(variant, None).contains("{scene}"));
+            assert_eq!(prompt(variant, None, false).matches("dead.letter` is still there").count(), 1, "{variant}");
+            assert_eq!(prompt(variant, Some(&scene), true).matches("the sea").count(), 1, "{variant}");
+            assert_eq!(prompt(variant, None, false).matches("Starting state:").count(), 1, "{variant}");
+            assert!(!prompt(variant, None, false).contains("{scene}"));
         }
-        assert!(prompt("forks", None).contains(FORKS.trim()) && !prompt("long", None).contains(FORKS.trim()));
+        assert!(prompt("forks", None, false).contains(FORKS.trim()) && !prompt("long", None, false).contains(FORKS.trim()));
     }
 
     #[test]
