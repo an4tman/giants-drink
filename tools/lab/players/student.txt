@@ -1,0 +1,6 @@
+typing: 90-240
+slips: 0.01 0.1
+pause: 2-10
+long: 0.10 28-80
+
+A computer science student, two years in. Comfortable with files, pipes and grep, shaky on permissions, processes and anything to do with root. Likes puzzles and is stubborn about them, but takes a good hint gladly. Likes to see what happens if you do the thing you are probably not meant to do.

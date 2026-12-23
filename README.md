@@ -47,6 +47,12 @@ cargo run
 - There is no ending. The game keeps a record of the session's challenges and how each one ended, and
   they group into chapters: one opens a question about the machine, others deepen it, and after about
   three finished ones comes a turn that changes the machine for good and opens a larger question.
+- `tools/lab/play.py` measures play itself: a small model with a persona (`tools/lab/players/`) sits at
+  the real game in a private tmux, sees only the screen, types, dawdles, and leaves when bored.
+  `play.py run --bin target/release/giants-drink --persona engineer,beginner --runs 2 --label NAME`
+  plays sessions (more builds or `--env` settings under more labels); `report NAME,OTHER` puts their
+  numbers side by side, `judge NAME,OTHER` has blind judges read and score the transcripts, and
+  `show SESSION` prints one, also of a real run folder. It uses the `claude` tool, never the paid API.
 - `giants-drink try scene|ahead|lines` prints what the models write (a scene with its candidates, or
   the loading lines) without starting a game; `try design PLAYER STATE [EVENTS.jsonl]` does the same for
   a design, as if the challenges recorded in that run's `events.jsonl` had come before it.

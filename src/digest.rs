@@ -166,6 +166,9 @@ pub struct Tracker {
     awaiting: bool,
     abandoned: u32,
     empty_enters: u32,
+    /// What the line held at the latest Enter, if it was a comment: one way of talking to Jane.
+    comment: Option<String>,
+    comments: Vec<String>,
 }
 
 fn secs(from: Instant, to: Instant) -> f64 {
@@ -190,6 +193,8 @@ impl Tracker {
             awaiting: false,
             abandoned: 0,
             empty_enters: 0,
+            comment: None,
+            comments: Vec::new(),
         }
     }
 
@@ -222,8 +227,11 @@ impl Tracker {
                     self.previous_enter = Some(command.entered);
                     self.commands.push(Command { exit: status, finished: Some(now), ..command });
                 } else {
-                    // Bash ran nothing: the line was empty. Keep its corrections for the next.
-                    self.empty_enters += 1;
+                    // Bash ran nothing: a comment or an empty line. Keep its corrections for the next.
+                    match self.comment.take() {
+                        Some(comment) => self.comments.push(comment),
+                        None => self.empty_enters += 1,
+                    }
                     self.line.erases += command.erases;
                     self.line.tabs += command.tabs;
                     self.line.history += command.history;
@@ -248,6 +256,12 @@ impl Tracker {
     /// The shell has marked a prompt that is waiting for input.
     pub fn at_marked_prompt(&self) -> bool {
         self.prompt.is_some()
+    }
+
+    /// What was on the line as Enter was pressed. Bash runs nothing for a comment, so without
+    /// this one would look like an empty line.
+    pub fn entered(&mut self, line: &str) {
+        self.comment = line.trim().starts_with('#').then(|| line.trim().to_string());
     }
 
     /// The player has run something in this session.
@@ -423,6 +437,9 @@ impl Tracker {
             1 => lines.push("- 1 line abandoned with Ctrl-C/Ctrl-U".into()),
             n => lines.push(format!("- {n} lines abandoned with Ctrl-C/Ctrl-U")),
         }
+        for comment in self.comments.drain(..) {
+            lines.push(format!("- typed `{comment}`: a comment, so the shell ran nothing"));
+        }
         match self.empty_enters {
             0 => {}
             1 => lines.push("- 1 Enter on an empty line".into()),
@@ -585,6 +602,19 @@ mod tests {
             tr.report(at(20.0)),
             "- `ls`: exit 0 · 7s since previous command · 1s before first key, 0.5s typing · 1 erase"
         );
+    }
+
+    #[test]
+    fn a_comment_is_passed_on_and_not_taken_for_an_empty_line() {
+        let t0 = Instant::now();
+        let mut tr = Tracker::new();
+        prompt_at(&mut tr, 0, t0);
+        for line in ["# are you there?", ""] {
+            tr.on_key(KeyKind::Enter, true, line.is_empty(), t0);
+            tr.entered(line);
+            tr.on_mark(Mark::Finished(Some(0)), t0);
+        }
+        assert_eq!(tr.report(t0), "- typed `# are you there?`: a comment, so the shell ran nothing\n- 1 Enter on an empty line");
     }
 
     #[test]

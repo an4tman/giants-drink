@@ -603,7 +603,9 @@ impl Avatar {
             .into_iter()
             .flat_map(|x| spots.iter().map(move |y| (x, *y)))
             .find(|spot| clear(*spot));
-        self.home = Some(spot.unwrap_or(primary));
+        // With text everywhere she covers some, but never the line being typed.
+        let beside = || [primary.1].into_iter().chain(spots.iter().copied()).find(|y| !rows_at(*y, h).contains(&cursor_row));
+        self.home = Some(spot.or_else(|| beside().map(|y| (primary.0, y))).unwrap_or(primary));
     }
 
     /// Advance one frame. `cursor_row` is the row the player is typing on, and
@@ -986,6 +988,18 @@ mod tests {
             let (_, top) = avatar.placed(AREA);
             let rows = top / 2..=(top + avatar.size().1 as i32 - 1) / 2;
             assert!(!rows.contains(&5), "resting on rows {rows:?}");
+        }
+    }
+
+    #[test]
+    fn with_text_everywhere_she_still_leaves_the_typing_row_clear() {
+        let area = Rect::new(0, 0, 100, 30);
+        let mut avatar = avatar();
+        for cursor_row in 0..area.height {
+            avatar.home = None;
+            avatar.choose_home(area, cursor_row, &|_, _| true);
+            let (_, y) = avatar.home.unwrap();
+            assert!(!rows_at(y, avatar.size().1).contains(&cursor_row), "row {cursor_row}");
         }
     }
 

@@ -602,7 +602,11 @@ async fn run(
                     let kind = digest::classify(&key);
                     let line = Prompt::new(&parser, &tracker, awaiting_quiet.is_none());
                     let (ready, empty) = (line.ready(), line.empty());
+                    let text = line.text().unwrap_or_default();
                     tracker.on_key(kind, ready, empty, Instant::now());
+                    if key.code == KeyCode::Enter {
+                        tracker.entered(&text);
+                    }
                     if !bytes.is_empty() {
                         shell.write(&bytes);
                     }

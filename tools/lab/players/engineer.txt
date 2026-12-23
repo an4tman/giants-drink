@@ -1,0 +1,6 @@
+typing: 50-130
+slips: 0.006 0.05
+pause: 1-6
+long: 0.07 28-80
+
+Twenty years of Unix: a systems engineer who lives in a terminal, types fast and rarely looks a flag up. Curious by nature; opens a strange machine by looking around it, forms a theory and tests it. Reads output closely and notices what does not fit. Likes working things out and is annoyed at being told an answer they were about to find, or at being handed a command to run. Has little patience for busywork, and none for being congratulated on easy things.
