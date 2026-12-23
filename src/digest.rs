@@ -164,7 +164,6 @@ pub struct Tracker {
     previous_enter: Option<Instant>,
     /// The latest command is waiting for its `C` / `D` marks.
     awaiting: bool,
-    last_exit: Option<i32>,
     abandoned: u32,
     empty_enters: u32,
 }
@@ -189,7 +188,6 @@ impl Tracker {
             commands: Vec::new(),
             previous_enter: None,
             awaiting: false,
-            last_exit: None,
             abandoned: 0,
             empty_enters: 0,
         }
@@ -221,7 +219,6 @@ impl Tracker {
                 self.awaiting = false;
                 let Some(command) = self.commands.pop() else { return };
                 if command.started {
-                    self.last_exit = status;
                     self.previous_enter = Some(command.entered);
                     self.commands.push(Command { exit: status, finished: Some(now), ..command });
                 } else {
@@ -253,9 +250,18 @@ impl Tracker {
         self.prompt.is_some()
     }
 
-    /// Exit status of the last command that finished.
-    pub fn last_exit(&self) -> Option<i32> {
-        self.last_exit
+    /// The player has run something in this session.
+    pub fn any_commands(&self) -> bool {
+        !self.commands.is_empty()
+    }
+
+    /// How many of the player's last five commands failed. In the recorded runs three or more
+    /// told the beginner from the capable player, whose experiments also fail but seldom in a
+    /// row. A command stopped by a signal (Ctrl-C) has not failed; one with no known status
+    /// (still running, or a shell without marks) does not count.
+    pub fn recent_failures(&self) -> usize {
+        let exits = self.commands.iter().rev().filter_map(|command| command.exit);
+        exits.take(5).filter(|code| (1..=128).contains(code)).count()
     }
 
     /// Keys that put something on the line since it was last empty.
@@ -545,7 +551,7 @@ mod tests {
         assert!(!tr.at_marked_prompt());
         tr.on_mark(Mark::Finished(Some(1)), at(9.1));
         tr.on_mark(Mark::PromptEnd { row: 3, col: 18, scrolled: 0 }, at(9.1));
-        assert_eq!(tr.last_exit(), Some(1));
+        assert_eq!(tr.recent_failures(), 1);
 
         let report = tr.report(at(9.8));
         assert_eq!(
@@ -569,7 +575,6 @@ mod tests {
         tr.on_key(KeyKind::Erase, true, true, at(17.8));
         tr.on_key(KeyKind::Enter, true, true, at(18.0));
         tr.on_mark(Mark::Finished(Some(0)), at(18.0));
-        assert_eq!(tr.last_exit(), Some(0));
         assert_eq!(tr.report(at(18.5)), "- earlier `sleep 5` finished: exit 0 after 5s\n- 1 Enter on an empty line");
         tr.on_mark(Mark::PromptEnd { row: 5, col: 18, scrolled: 0 }, at(18.0));
         tr.on_key(KeyKind::Text, true, true, at(19.0));
@@ -580,6 +585,24 @@ mod tests {
             tr.report(at(20.0)),
             "- `ls`: exit 0 · 7s since previous command · 1s before first key, 0.5s typing · 1 erase"
         );
+    }
+
+    #[test]
+    fn only_failures_among_the_last_five_commands_count() {
+        let t0 = Instant::now();
+        let mut tr = Tracker::new();
+        prompt_at(&mut tr, 0, t0);
+        let mut run = |exit| {
+            tr.on_key(KeyKind::Text, true, false, t0);
+            tr.on_key(KeyKind::Enter, true, false, t0);
+            tr.on_mark(Mark::CommandStart(Some("x".into())), t0);
+            tr.on_mark(Mark::Finished(Some(exit)), t0);
+            tr.on_mark(Mark::PromptEnd { row: 0, col: 18, scrolled: 0 }, t0);
+            tr.recent_failures()
+        };
+        // 130 is Ctrl-C: the player stopped it. The first failure drops out at the end.
+        assert_eq!([127, 0, 1, 130, 2, 0].map(&mut run), [1, 1, 2, 2, 3, 2]);
+        assert!(tr.any_commands() && !Tracker::new().any_commands());
     }
 
     #[test]
@@ -608,7 +631,7 @@ mod tests {
             tr.report(at(3.0)),
             "- a command: 1s before first key, 1s typing · no corrections\n- 1 Enter on an empty line"
         );
-        assert_eq!(tr.last_exit(), None);
+        assert_eq!(tr.recent_failures(), 0);
     }
 
     #[test]

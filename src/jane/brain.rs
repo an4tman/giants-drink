@@ -373,6 +373,7 @@ mod tests {
             designs: unbounded_channel().0,
             designing: Default::default(),
             handing_over: Default::default(),
+            look: Default::default(),
         }
     }
 

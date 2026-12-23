@@ -240,6 +240,7 @@ fn observe(
         screen: screen.contents().trim_end().to_string(),
         full_screen_program: screen.alternate_screen(),
         digest: tracker.report(Instant::now()),
+        failures: tracker.recent_failures(),
         trigger,
         suggestion,
     };
@@ -250,6 +251,7 @@ fn observe(
             "detail": format!("{:?}", observation.trigger),
             "full_screen_program": observation.full_screen_program,
             "digest": observation.digest,
+            "recent_failures": observation.failures,
             "suggestion": observation.suggestion,
             "screen": observation.screen,
         }),
@@ -399,7 +401,7 @@ fn start_recording(image: &str, jane_enabled: bool) -> Recorder {
         start_time: record::local_time(unix).iso(),
         start_unix: unix,
         model: jane::model(),
-        prompt_variant: jane::prompt_variant(),
+        prompt_variant: jane::prompt_variant().to_string(),
         system_prompt: jane::system_prompt(None),
         git_commit: record::GIT_COMMIT.to_string(),
         terminal: record::Size { cols, rows },
@@ -508,11 +510,17 @@ async fn run(
     // Jane is told about the screen once the shell has gone quiet after an Enter.
     let mut awaiting_quiet = Some(true); // Some(is_session_start)
     let mut last_activity = Instant::now();
+    // Output that never pauses (`yes`, a loop) would otherwise keep her blind for as long as it
+    // runs: she gets one look in the middle of it, and the usual one when it stops.
+    let mut waiting_since = Instant::now();
+    let mut looked_midway = false;
 
-    // Jane is also woken when the player sits idle at a prompt: sooner after a failure or
-    // with a half-typed line. Once per idle stretch; any key re-arms it.
+    // Jane is also woken when the player sits idle at a prompt: soon if most of what they have
+    // tried lately failed, since a beginner left alone with that gives up. Anyone else is
+    // probably thinking, and is left to it for longer than such pauses usually last (up to a
+    // minute and a half in the recorded runs). Once per idle stretch; any key re-arms it.
     let stall_short = env_seconds("GIANTS_DRINK_STALL_SHORT", 25.0);
-    let stall_long = env_seconds("GIANTS_DRINK_STALL_LONG", 60.0);
+    let stall_long = env_seconds("GIANTS_DRINK_STALL_LONG", 120.0);
     let mut last_input = Instant::now();
     let mut last_output = Instant::now();
     let mut stall_fired = false;
@@ -594,7 +602,11 @@ async fn run(
                         shell.write(&bytes);
                     }
                     if key.code == KeyCode::Enter {
-                        awaiting_quiet.get_or_insert(false);
+                        if awaiting_quiet.is_none() {
+                            awaiting_quiet = Some(false);
+                            waiting_since = Instant::now();
+                            looked_midway = false;
+                        }
                         last_activity = Instant::now();
                     }
                 }
@@ -747,6 +759,10 @@ async fn run(
                         let trigger = if session_start { jane::Trigger::SessionStart } else { jane::Trigger::Enter };
                         let news = suggestion_report(&mut suggestion_news, suggestion.as_ref());
                         observe(&observe_tx, record, parser.screen(), &mut tracker, trigger, news);
+                    } else if !session_start && !looked_midway && waiting_since.elapsed() > Duration::from_secs(10) {
+                        looked_midway = true;
+                        let news = suggestion_report(&mut suggestion_news, suggestion.as_ref());
+                        observe(&observe_tx, record, parser.screen(), &mut tracker, jane::Trigger::Enter, news);
                     }
                 }
                 if !stall_fired && awaiting_quiet.is_none() {
@@ -754,13 +770,18 @@ async fn run(
                     if line.ready() {
                         let idle = last_input.elapsed().min(last_output.elapsed());
                         let partial = line.partial();
-                        let after_failure = partial.is_none() && tracker.last_exit().is_some_and(|code| code != 0);
-                        let threshold = if partial.is_some() || after_failure { stall_short } else { stall_long };
+                        let failing = tracker.recent_failures() >= jane::REPEATED_FAILURES;
+                        // Nothing run yet is not a puzzle being thought over: they may be lost.
+                        let threshold = match (failing, tracker.any_commands()) {
+                            (true, _) => stall_short,
+                            (false, false) => stall_long / 2,
+                            (false, true) => stall_long,
+                        };
                         if idle >= threshold {
                             stall_fired = true;
-                            let trigger = jane::Trigger::Stall { idle_secs: idle.as_secs(), partial, after_failure };
+                            let trigger = jane::Trigger::Stall { idle_secs: idle.as_secs(), partial };
                             let news = suggestion_report(&mut suggestion_news, suggestion.as_ref());
-                        observe(&observe_tx, record, parser.screen(), &mut tracker, trigger, news);
+                            observe(&observe_tx, record, parser.screen(), &mut tracker, trigger, news);
                         }
                     }
                 }

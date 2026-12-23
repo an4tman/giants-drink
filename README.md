@@ -63,12 +63,14 @@ cargo run
   the temp directory, and `cargo test snapshots -- --ignored` writes the sheet, growth
   stages, moods and bubbles to `target/snapshots`. `python3 tools/cells_to_png.py FILE...`
   (needs Pillow) turns them into PNGs.
-- `GIANTS_DRINK_PROMPT=forks` adds the experimental forks and noticing-aloud section to
-  Jane's prompt. Without it she runs the playtested baseline.
+- `GIANTS_DRINK_PROMPT` picks Jane's prompt: `short` (the default, `src/prompts/jane.txt`), `long`
+  (the earlier one, `jane-long.txt`, kept word for word for comparison) or `forks` (the long one plus
+  the experimental forks and noticing-aloud section). `meta.json` names the one in use.
 - Jane's actions are logged to `giants-drink-jane.log` in the system temp directory.
-- `GIANTS_DRINK_STALL_SHORT` / `GIANTS_DRINK_STALL_LONG` (seconds, default 25 / 60) set when
-  an idle player wakes Jane: the short wait after a failed command or with a half-typed line,
-  the long one otherwise.
+- `GIANTS_DRINK_STALL_SHORT` / `GIANTS_DRINK_STALL_LONG` (seconds, default 25 / 120) set when
+  an idle player wakes Jane: the short wait when three or more of their last five commands failed,
+  the long one otherwise (half of it before their first command). In the recorded runs that line parts the beginner, who was helped by being
+  asked after early, from the capable player, who was thinking.
 - `GIANTS_DRINK_HANDOVER_TOKENS` (default 120000) is the size at which Jane's conversation is handed
   over: she writes a note to herself and carries on in a new conversation that starts from it, so a
   session can run for as long as the player likes. The note is in the recording (`handover`).
@@ -104,7 +106,9 @@ cargo run
 Jane sees the visible screen after each Enter, once output has been quiet for 700 ms.
 With it comes a digest of how each command was typed (time to the first key, time typing,
 erasures, Tabs, history recalls, abandoned lines, exit status, time since the previous command).
-She is also woken when the player sits idle at a prompt. Her `suggest` tool puts one command as ghost
+She is also woken when the player sits idle at a prompt, but idle time never earns an answer: the game
+refuses a suggestion made on such a turn unless its stated `reason` is `teaching`, and refuses
+`failed_repeatedly` unless three of the last five commands really failed. Her `suggest` tool puts one command as ghost
 text on the player's empty command line while her bubble explains it; Tab types it in (without running it), any other key
 dismisses it, and Tab is ordinary completion whenever no suggestion shows. Exit statuses and command text come
 from OSC 133 marks that the world's `.bashrc` adds to the prompt (`PS1`, `PS0`,
