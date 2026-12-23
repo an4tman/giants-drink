@@ -256,6 +256,16 @@ tells her to read the first commands as evidence of confident or tentative play.
   spans that are not broken across lines unless longer than one. Text is up to 40 wide.
 - Still a guess: whether the static of her early forms erases too much text under it; tail size.
 
+## Memory and chapters, decided and built 2026-12-23
+
+- Indefinite play is a goal. There is no ending and no win screen; the game only deepens.
+- Jane reports each challenge with `progress` (started, solved, helped, dropped). The game keeps
+  the ledger, counts what has been finished since the last turn, and gives both to the designer.
+- The designer says where each challenge sits (`PLACE: opens | deepens | turns`) and what question
+  its chapter asks. The place is attached to the first challenge started after the design arrives.
+- `player.md` is Jane's page about the player, rewritten whole with `remember` and read at the
+  start of every run. The ledger is not carried over: each run is a new machine.
+
 ## Open decisions
 
 - Does the machine itself persist between plays? Today each run gets a new one, and only what

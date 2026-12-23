@@ -374,6 +374,7 @@ mod tests {
             designing: Default::default(),
             handing_over: Default::default(),
             look: Default::default(),
+            ledger: Default::default(),
         }
     }
 

@@ -18,6 +18,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
 mod brain;
 mod design;
+mod memory;
 mod model;
 mod scene;
 mod words;
@@ -26,6 +27,7 @@ use crate::{AppEvent, record::Recorder, sprite::Mood};
 use brain::{Brain, End};
 use design::{Design, design};
 pub use design::try_design;
+use memory::{Ledger, PROGRESS, Progress, REMEMBER, Remember};
 use model::*;
 pub use model::model;
 pub use scene::*;
@@ -127,13 +129,14 @@ fn prompt(variant: &str, scene: Option<&Scene>) -> String {
             scene.hostname, scene.login, scene.premise, scene.notes, scene.log
         ),
     };
+    let page = memory::page_section();
     if variant == "short" {
-        return format!("{PROMPT}\nStarting state: {facts}\n");
+        return format!("{PROMPT}\nStarting state: {facts}\n\n{page}");
     }
     let (before, after_stock) = LONG.split_once("{scene}").expect("the long prompt has a place for the scene");
     let after = if scene.is_some() { LONG_AFTER_WRITTEN } else { after_stock };
     let forks = if variant == "forks" { format!("\n{FORKS}") } else { String::new() };
-    format!("{before}{facts}{after}{forks}")
+    format!("{before}{facts}{after}{forks}\n\n{page}")
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -289,16 +292,32 @@ async fn tool_output(ctx: &Ctx, name: &str, input: &serde_json::Value) -> Result
                 return Ok("A design is already being worked out. It will reach you as its own message when it is ready; carry on until then.".into());
             }
             log("  design (started)");
+            let ledger = ctx.ledger.clone();
             let _ = tx.send(AppEvent::JaneDeep(true));
             let (backend, record, tx, designs, designing) =
                 (backend.clone(), record.clone(), tx.clone(), ctx.designs.clone(), ctx.designing.clone());
             tokio::spawn(async move {
-                let result = design(&backend, &record, input).await;
+                let result = design(&backend, &record, &ledger, input).await;
                 let _ = tx.send(AppEvent::JaneDeep(false));
                 designing.store(false, std::sync::atomic::Ordering::SeqCst);
                 let _ = designs.send(result);
             });
             Ok("Started. The design will reach you by itself in about a minute, as a message of its own; do not wait for it or ask again. Until then carry on as usual: watch, answer, teach.".into())
+        }
+        "progress" => {
+            let input: Progress = parse(input)?;
+            log(&format!("  progress: {} {}", input.name, input.outcome.name()));
+            let mut ledger = ctx.ledger.lock().unwrap();
+            ledger.mark(&input)?;
+            record.event("challenge", json!({ "action": input.outcome.name(), "name": input.name, "how": input.how }));
+            Ok(ledger.state(ctx.designing.load(std::sync::atomic::Ordering::SeqCst)))
+        }
+        "remember" => {
+            let input: Remember = parse(input)?;
+            let (notes, cut) = memory::write_page(&input.notes)?;
+            log("  remember");
+            record.event("remember", json!({ "notes": notes, "cut": cut }));
+            Ok(if cut { "Saved, but it was too long and lost its end. Send a shorter one." } else { "Saved." }.into())
         }
         name => Err(format!("Unknown tool: {name}")),
     }
@@ -384,6 +403,7 @@ struct Ctx {
     handing_over: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// How the last observation came about, for the gate on `suggest`.
     look: std::sync::Arc<std::sync::Mutex<Look>>,
+    ledger: std::sync::Arc<std::sync::Mutex<Ledger>>,
 }
 
 pub async fn run(
@@ -417,6 +437,7 @@ pub async fn run(
         designing: Default::default(),
         handing_over: Default::default(),
         look: Default::default(),
+        ledger: Default::default(),
     };
     let mut brain = match &ctx.backend {
         Backend::Api(client) => {
@@ -430,7 +451,9 @@ pub async fn run(
                 .add_tool(BetaTool::for_type::<WorldExec>("world_exec").description(WORLD_EXEC))
                 .add_tool(BetaTool::for_type::<Say>("say").description(SAY))
                 .add_tool(BetaTool::for_type::<Suggest>("suggest").description(SUGGEST))
-                .add_tool(BetaTool::for_type::<Design>("design").description(DESIGN));
+                .add_tool(BetaTool::for_type::<Design>("design").description(DESIGN))
+                .add_tool(BetaTool::for_type::<Progress>("progress").description(PROGRESS))
+                .add_tool(BetaTool::for_type::<Remember>("remember").description(REMEMBER));
             Brain::api(client.clone(), params)
         }
         Backend::Local => {
@@ -540,6 +563,8 @@ pub fn tool_specs() -> Vec<crate::local::ToolSpec> {
         crate::local::ToolSpec { name: "say", description: SAY, schema: schema::<Say>() },
         crate::local::ToolSpec { name: "suggest", description: SUGGEST, schema: schema::<Suggest>() },
         crate::local::ToolSpec { name: "design", description: DESIGN, schema: schema::<Design>() },
+        crate::local::ToolSpec { name: "progress", description: PROGRESS, schema: schema::<Progress>() },
+        crate::local::ToolSpec { name: "remember", description: REMEMBER, schema: schema::<Remember>() },
     ]
 }
 
@@ -553,6 +578,7 @@ mod tests {
         let prompt = system_prompt(Some(&scene));
         assert!(prompt.contains("the sea") && !prompt.contains("dead.letter"));
         assert!(system_prompt(None).contains("dead.letter"));
+        assert!(prompt.contains("Your page about the player"));
     }
 
     #[test]
@@ -564,7 +590,7 @@ mod tests {
             assert_eq!(prompt(variant, None).matches("Starting state:").count(), 1, "{variant}");
             assert!(!prompt(variant, None).contains("{scene}"));
         }
-        assert!(prompt("forks", None).starts_with(&prompt("long", None)));
+        assert!(prompt("forks", None).contains(FORKS.trim()) && !prompt("long", None).contains(FORKS.trim()));
     }
 
     #[test]

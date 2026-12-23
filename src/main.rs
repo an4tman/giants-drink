@@ -148,9 +148,11 @@ async fn main() -> Result<()> {
             Some("design") => {
                 let player = std::env::args().nth(3).unwrap_or_default();
                 let state = std::env::args().nth(4).unwrap_or_default();
-                println!("{}", jane::try_design(&player, &state).await.unwrap_or_else(|error| error));
+                // The challenges so far, as a run's events.jsonl.
+                let events = std::env::args().nth(5).map(std::fs::read_to_string).transpose()?.unwrap_or_default();
+                println!("{}", jane::try_design(&player, &state, &events).await.unwrap_or_else(|error| error));
             }
-            _ => println!("usage: giants-drink try scene|ahead|lines|design PLAYER STATE"),
+            _ => println!("usage: giants-drink try scene|ahead|lines|design PLAYER STATE [EVENTS.jsonl]"),
         }
         println!("[{:.1}s]", began.elapsed().as_secs_f64());
         return Ok(());

@@ -39,8 +39,17 @@ cargo run
   has already used on this player (`tricks.log`). `tools/lab/lab.py` is the rig these prompts were
   compared with: it writes scenes from several candidate prompts and has blind judges score them
   and group the ones that are alike.
+- Jane keeps one page about the player between runs: how they work, what they know and enjoy, how they
+  like to be helped. It is `player.md`, beside the runs, plain text of at most 200 words, and yours: read
+  it, correct it, or delete it to be a stranger again. She rewrites it as she plays, is told that it may
+  be out of date or about someone else, and is told to leave out secrets and personal details. It goes
+  to the model as part of her prompt and with each design, and is kept even when recording is off.
+- There is no ending. The game keeps a record of the session's challenges and how each one ended, and
+  they group into chapters: one opens a question about the machine, others deepen it, and after about
+  three finished ones comes a turn that changes the machine for good and opens a larger question.
 - `giants-drink try scene|ahead|lines` prints what the models write (a scene with its candidates, or
-  the loading lines) without starting a game; `try design PLAYER STATE` does the same for a design.
+  the loading lines) without starting a game; `try design PLAYER STATE [EVENTS.jsonl]` does the same for
+  a design, as if the challenges recorded in that run's `events.jsonl` had come before it.
 - `cargo run -- loading` previews the loading screen without a model call (`b` marks the scene as
   written, `r` starts again with another order of lines, any other key leaves). In a real start its log lines are
   written for that run by the small model (`GIANTS_DRINK_FAST_MODEL`, default `claude-haiku-5-5`)
@@ -97,6 +106,8 @@ cargo run
 | `tools/cells_to_png.py` | Renders a screen dump to a PNG, half-blocks drawn exactly |
 | `src/jane.rs` | Jane's loop: screen in, `world_exec` / `say` tool calls out |
 | `src/jane/brain.rs` | Her conversation with the model: turns, what is kept when one fails, and the handover |
+| `src/jane/design.rs` | The designer: one slow call that plans the next challenge and says where it sits in its chapter |
+| `src/jane/memory.rs` | The session's ledger of challenges, and the page about the player that outlives it |
 | `src/ghost.rs` | Jane's suggestions: ghost text and a Tab chip on the empty command line |
 | `src/digest.rs` | Prompt marks and the per-command input digest Jane reads |
 | `src/record.rs` | The run recording: header, asciicast and event log, written off the UI thread |
