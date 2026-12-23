@@ -14,7 +14,11 @@ ant auth login                             # or set ANTHROPIC_API_KEY
 cargo run
 ```
 
-- `F12` quits. So does exiting the shell.
+- `F12` quits. So does exiting the shell, or closing the terminal.
+- Your machine is kept. Quitting switches it off, and the next `cargo run` switches it on again: your
+  files, your shell's history, what Jane has built and all she remembers are there, and what was running
+  is started again. `cargo run -- new` starts a new machine; it asks first, because the old one is
+  removed with everything in it.
 - The mouse wheel and `PageUp` / `PageDown` scroll back through the shell's output (so do
   `Shift+PageUp` / `Shift+PageDown`); typing returns to the bottom. In a full-screen program such
   as `less`, `man` or `vim` they go to the program instead.
@@ -29,7 +33,7 @@ cargo run
 - `GIANTS_DRINK_IMAGE` picks the container image (default `giants-drink-world`).
 - `GIANTS_DRINK_MODEL` picks the model (default `claude-opus-5-5`).
 - `GIANTS_DRINK_DESIGN_MODEL` picks the model for the `design` tool, the slower high-effort call that plans each challenge (default: the same model).
-- Each run plays in a scene written for it alone: at startup the model writes a premise, a login
+- Each new machine plays in a scene written for it alone: at startup the model writes a premise, a login
   notice and a build script, and the game plants them in a blank machine (`giants-drink-world:blank`,
   or `GIANTS_DRINK_BLANK_IMAGE`) before the prompt appears. What makes each scene
   different is three words drawn at random from the dictionary in the world image
@@ -39,12 +43,25 @@ cargo run
   has already used on this player (`tricks.log`). `tools/lab/lab.py` is the rig these prompts were
   compared with: it writes scenes from several candidate prompts and has blind judges score them
   and group the ones that are alike.
+- One machine is kept, as a stopped container (`giants-drink-kept-…`). What the game knows of it is in
+  `machine.json` beside the runs: the container's name, the scene, the challenges, what was running and
+  Jane's conversation, which **holds what the screen showed, so also anything secret you typed**. It is
+  saved after each of her turns, so a crash or a power cut costs little, and it is kept even when
+  recording is off. A second game started at the same time gets a machine of its own that is thrown away.
+  If the container is gone or will not start the game says so and makes a new one. A machine takes disk
+  space for as long as it is kept, and docker sets no limit to it.
+- The machine is off between plays: files stay, processes do not. At each start the game runs
+  `/etc/rc.local` in it as root, if there is one; its output is in `/var/log/boot.log`. If something that
+  was running is still missing after that, Jane gets one turn, of at most a minute, to put it right
+  before the prompt appears; if not, the prompt is there at once.
+- `GIANTS_DRINK_NO_JANE`, `GIANTS_DRINK_DEMO` and the hand-made scene use a machine that is thrown away
+  and never touch the kept one.
 - Jane keeps one page about the player between runs: how they work, what they know and enjoy, how they
   like to be helped. It is `player.md`, beside the runs, plain text of at most 200 words, and yours: read
-  it, correct it, or delete it to be a stranger again. She rewrites it as she plays, is told that it may
+  it, correct it, or delete it. With `new` as well, you are a stranger again. She rewrites it as she plays, is told that it may
   be out of date or about someone else, and is told to leave out secrets and personal details. It goes
   to the model as part of her prompt and with each design, and is kept even when recording is off.
-- There is no ending. The game keeps a record of the session's challenges and how each one ended, and
+- There is no ending. The game keeps a record of the challenges on a machine and how each one ended, and
   they group into chapters: one opens a question about the machine, others deepen it, and after about
   three finished ones comes a turn that changes the machine for good and opens a larger question.
 - `tools/lab/play.py` measures play itself: a small model with a persona (`tools/lab/players/`) sits at
@@ -103,6 +120,7 @@ cargo run
 | File | Role |
 |---|---|
 | `src/shell.rs` | Starts the player's container (no network) on a pseudo-terminal |
+| `src/machine.rs` | The machine that is kept: its file, its lock, starting and stopping it, and what was running (`src/running.pl`) |
 | `src/term.rs` | Paints the `vt100` emulator's grid into the Ratatui frame, and the note shown while scrolled back |
 | `src/keys.rs` | Encodes key presses as terminal bytes; decides where paging keys and the wheel go |
 | `src/sprite.rs` | Jane's avatar: pixel compositing, movement, growth and speech bubble, drawn over the terminal |
@@ -111,9 +129,9 @@ cargo run
 | `src/gallery.rs` | The gallery, and the screen dumps used for snapshots |
 | `tools/cells_to_png.py` | Renders a screen dump to a PNG, half-blocks drawn exactly |
 | `src/jane.rs` | Jane's loop: screen in, `world_exec` / `say` tool calls out |
-| `src/jane/brain.rs` | Her conversation with the model: turns, what is kept when one fails, and the handover |
+| `src/jane/brain.rs` | Her conversation with the model: turns, what is kept when one fails, the handover, and taking it up again on the next visit |
 | `src/jane/design.rs` | The designer: one slow call that plans the next challenge and says where it sits in its chapter |
-| `src/jane/memory.rs` | The session's ledger of challenges, and the page about the player that outlives it |
+| `src/jane/memory.rs` | The machine's ledger of challenges, and the page about the player that outlives it |
 | `src/ghost.rs` | Jane's suggestions: ghost text and a Tab chip on the empty command line |
 | `src/digest.rs` | Prompt marks and the per-command input digest Jane reads |
 | `src/record.rs` | The run recording: header, asciicast and event log, written off the UI thread |

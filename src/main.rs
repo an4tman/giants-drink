@@ -589,7 +589,7 @@ async fn run(terminal: &mut ratatui::DefaultTerminal, plan: Plan, sprites: sprit
             Some(Err(Trouble::WillNotStart(why))) => {
                 record.event("machine", json!({ "kind": "will not start", "container": container, "why": why }));
                 keeper.put_aside();
-                word = Some(format!("Your machine would not start, so this is a new one. The old one is still there, as the container {container}."));
+                word = Some(format!("Your machine would not start; it is still there, as container {container}. This is a new one."));
             }
         }
     }

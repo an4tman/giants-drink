@@ -100,7 +100,7 @@ Tested by driving the game inside tmux, not yet in a real terminal window by han
 ### 2. Jane remembers
 - A player model that persists between sessions: skills shown, interests, how they react to
   being stuck, what has been solved.
-- A record of the world Jane has built, so a session can resume.
+- A record of the world Jane has built, so a session can resume. **Built 2026-12-23.**
 - Limit conversation growth over a long session.
 
 ### 3. The game loop
@@ -264,12 +264,35 @@ tells her to read the first commands as evidence of confident or tentative play.
 - The designer says where each challenge sits (`PLACE: opens | deepens | turns`) and what question
   its chapter asks. The place is attached to the first challenge started after the design arrives.
 - `player.md` is Jane's page about the player, rewritten whole with `remember` and read at the
-  start of every run. The ledger is not carried over: each run is a new machine.
+  start of every new conversation.
+
+## The machine is kept, decided and built 2026-12-23
+
+The owner agreed to one local container that stays available, shut down. So the machine persists
+between plays, and with it the story: indefinite play now also spans visits.
+
+- **One machine, stopped.** `machine.json` in the runs folder says which container it is and holds the
+  scene, the ledger and Jane's conversation. It is replaced whole after each of her turns and at quit.
+  The lock beside it goes to one game at a time; a second game plays on a throwaway machine.
+- **Off is off.** Quitting sends the shell a hangup, so that it saves its history, and everything else
+  dies. The game notes what was running after each of her turns and at quit, without a model.
+- **On is a boot.** `/etc/rc.local` runs as root; Jane and the scene writer are told so in a sentence.
+  Whatever of the old processes is then still missing is told to Jane, who gets a turn before the
+  shell is let go, for at most a minute. If nothing is missing nobody waits: she hears of the restart
+  with her first look at the screen. A note of what ran stands until she has finished a turn, so a
+  start that is broken off loses nothing.
+- **Her conversation continues.** On the API it is replayed exactly (system prompt, tools, messages),
+  because her thinking is bound to it. If the game's part of the prompt, a tool, the model or the backend has
+  changed, or the API refuses it, a new conversation starts from the old one written out as text. The
+  `claude` backend always gets it as text. The page about the player is part of the prompt as it was, so
+  if the player has edited it since, she is told what it says now.
+- **What is not kept:** games without Jane, the demo, the hand-made scene, and any game that finds the
+  machine in use.
+- A new machine only by `giants-drink new`, after a question, or when the old one is gone or will not
+  start. One that will not start is left in docker and named to the player, not removed.
 
 ## Open decisions
 
-- Does the machine itself persist between plays? Today each run gets a new one, and only what
-  Jane knows of the player carries over.
 - How much may Jane deceive the player (faked output, files that lie)?
 - Content limits when the player is a child.
 - Who pays for inference if this is ever distributed?

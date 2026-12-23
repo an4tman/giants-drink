@@ -103,9 +103,9 @@ impl Keeper {
             Err(error) => return Err(error),
             Ok(text) => match serde_json::from_str(&text) {
                 Ok(machine) => (Some(machine), None),
-                Err(error) => {
+                Err(_) => {
                     std::fs::rename(dir.join(FILE), aside(dir))?;
-                    (None, Some(format!("The note on your last machine could not be read ({error}); it is now {}. This is a new machine.", aside(dir).display())))
+                    (None, Some(format!("The file about your machine could not be read and is now called {FILE}.old. This is a new machine.")))
                 }
             },
         };
@@ -330,17 +330,21 @@ pub fn account(machine: &Machine, booted: Option<&str>, now: &[Process], waiting
         text.push_str(" The game had been cut off, so the last of what you did may be missing here.");
     }
     if let Some(before) = &machine.running {
-        let lost = lost(before, now);
+        // What sat in the player's terminal is theirs to start again, and nobody waits for it.
+        let (theirs, lost): (Vec<_>, Vec<_>) = lost(before, now).into_iter().partition(|process| process.terminal);
+        let list = |processes: Vec<&Process>| -> String {
+            processes.iter().map(|process| format!("\n- {} in {}: {}", process.user, process.dir, process.command)).collect()
+        };
         if before.is_empty() {
             text.push_str(" Nothing was running when it went off.");
         } else if lost.is_empty() {
-            text.push_str(" All that was running when it went off is running again.");
+            text.push_str(" No service that was running when it went off is missing now.");
         } else {
             text.push_str(" Running when it went off and not now, oldest first; restart what should be:");
-            for process in lost {
-                let place = if process.terminal { ", in the player's terminal" } else { "" };
-                text.push_str(&format!("\n- {} in {}{place}: {}", process.user, process.dir, process.command));
-            }
+            text.push_str(&list(lost));
+        }
+        if !theirs.is_empty() {
+            text.push_str(&format!("\nIn the player's terminal when they left:{}", list(theirs)));
         }
     }
     text.push(']');
@@ -466,7 +470,10 @@ mod tests {
         assert!(told.contains("until you end this turn") && !told.contains("cut off"));
         machine.open = true;
         let told = account(&machine, None, &before, false);
-        assert!(told.contains("running again") && told.contains("cut off") && !told.contains("rc.local"), "{told}");
+        assert!(told.contains("is missing now") && told.contains("cut off") && !told.contains("rc.local"), "{told}");
+        machine.running = Some(vec![process("vim x", true)]);
+        let told = account(&machine, None, &[], false);
+        assert!(told.contains("is missing now") && told.contains("terminal when they left:\n- root in /srv: vim x]"), "{told}");
         machine.running = None;
         assert!(!account(&machine, None, &[], false).contains("Running when"));
     }

@@ -722,6 +722,12 @@ mod tests {
             assert_eq!(prompt(variant, None, false).matches("Starting state:").count(), 1, "{variant}");
             assert!(!prompt(variant, None, false).contains("{scene}"));
         }
+        // Whether the machine is kept is the game's to say, so it comes before her own page.
+        for variant in ["short", "long"] {
+            assert!(!prompt(variant, Some(&scene), false).contains(KEPT));
+            let prompt = prompt(variant, Some(&scene), true);
+            assert!(prompt.find(KEPT).unwrap() < prompt.find(memory::PAGE_INTRO).unwrap(), "{variant}");
+        }
         assert!(prompt("forks", None, false).contains(FORKS.trim()) && !prompt("long", None, false).contains(FORKS.trim()));
     }
 
