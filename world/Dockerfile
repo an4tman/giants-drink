@@ -22,7 +22,7 @@ RUN sed -i 's/^hosts:.*/hosts:          files myhostname/' /etc/nsswitch.conf \
  && ln -s s-nail /usr/bin/mail \
  && ln -s s-nail /usr/bin/mailx \
  && chmod 755 /usr/local/lib/outpost/rc \
- && chown root:mail /var/mail && chmod 3777 /var/mail \
+ && chown root:mail /var/mail && chmod 2777 /var/mail \
  && mkdir -p /etc/cron.d \
  && : > /etc/motd
 RUN printf '%s\n' '' '# Shell integration: OSC 133 marks tell the game where prompts start and how commands ended.' '__gd_mark() { printf "\033]133;D;%s\007" "$?"; }' 'PROMPT_COMMAND="__gd_mark${PROMPT_COMMAND:+;$PROMPT_COMMAND}"' 'PS1="\[\033]133;A\007\]$PS1\[\033]133;B\007\]"' 'PS0="\033]133;C\007"' >> /home/player/.bashrc
@@ -45,7 +45,7 @@ RUN chmod 755 /usr/local/bin/uname /usr/local/bin/who /usr/local/lib/outpost/rc 
  && chown -R player:player /home/player && chmod 755 /home/player \
  && chmod 600 /home/player/.bash_history && touch -d @6 /home/player/.bash_history \
  && touch -d '2038-01-19 03:14:08 UTC' /home/player/dead.letter \
- && chown root:mail /var/mail && chmod 3777 /var/mail && chown player:mail /var/mail/player && chmod 660 /var/mail/player \
+ && chown root:mail /var/mail && chmod 2777 /var/mail && chown player:mail /var/mail/player && chmod 660 /var/mail/player \
  && touch -d @60 /var/mail/player \
  && touch /run/utmp && chown root:company /run/utmp && chmod 664 /run/utmp \
  && mandb -cq

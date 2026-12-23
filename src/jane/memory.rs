@@ -137,7 +137,9 @@ impl Ledger {
             _ => {}
         }
         let at = known.unwrap_or_else(|| {
-            self.challenges.push(Challenge { name, outcome: Outcome::Started, how: String::new(), plan: None });
+            // Finished before she said it had started. If a design was waiting, this was it.
+            let plan = self.waiting.take();
+            self.challenges.push(Challenge { name, outcome: Outcome::Started, how: String::new(), plan });
             self.challenges.len() - 1
         });
         let challenge = &mut self.challenges[at];
@@ -185,6 +187,15 @@ impl Ledger {
         } else {
             " No design is under way: ask for the next one with `design` now."
         });
+        if self.waiting.is_none() {
+            text.push_str(" Until it is built, see that something on the machine already leads on.");
+        }
+        let turned = self.challenges.last().is_some_and(|challenge| {
+            challenge.outcome.finished() && challenge.plan.as_ref().is_some_and(|plan| plan.place == Place::Turns)
+        });
+        if turned {
+            text.push_str(" That was the chapter's turn, and it can look like the end of the game: the larger question has to be in front of them now, where their next command will meet it.");
+        }
         text
     }
 
@@ -372,6 +383,16 @@ mod tests {
     }
 
     #[test]
+    fn a_turn_finished_unannounced_still_counts_and_is_not_left_as_an_ending() {
+        let mut ledger = Ledger::default();
+        ledger.mark(&report("a", Outcome::Solved)).unwrap();
+        ledger.designed(plan(Place::Turns));
+        ledger.mark(&report("b", Outcome::Solved)).unwrap();
+        assert_eq!((ledger.turns, ledger.finished_since_turn), (1, 0));
+        assert!(ledger.state(false).contains("chapter's turn"));
+    }
+
+    #[test]
     fn jane_is_told_when_to_ask_for_the_next_design() {
         let mut ledger = Ledger::default();
         ledger.designed(plan(Place::Opens));
@@ -381,6 +402,7 @@ mod tests {
         ledger.mark(&report("a", Outcome::Solved)).unwrap();
         assert!(ledger.state(false).contains("1 solved") && ledger.state(false).contains("ask for the next one"));
         assert!(ledger.state(true).contains("under way."));
+        assert!(!ledger.state(true).contains("chapter's turn"));
         ledger.designed(plan(Place::Deepens));
         assert!(ledger.state(false).contains("waiting to be built"));
     }

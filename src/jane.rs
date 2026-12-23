@@ -507,7 +507,7 @@ pub async fn run(
             Some(design) = designs_ready.recv() => {
                 log("design arrived");
                 let text = match design {
-                    Ok(design) => format!("[The design you asked for is ready. The player has seen none of this. Build it when the moment is right, changing what no longer fits.]\n\n{design}"),
+                    Ok(design) => format!("[The design you asked for is ready. The player has seen none of this. Build it when the moment is right, changing what no longer fits, and tell `progress` when it has started.]\n\n{design}"),
                     Err(problem) => format!("[The design you asked for did not arrive: {problem}]"),
                 };
                 record.event("design_delivered", json!({ "text": text }));
