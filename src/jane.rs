@@ -18,6 +18,7 @@ use serde_json::json;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
 mod design;
+mod memory;
 mod model;
 mod scene;
 mod words;
@@ -25,6 +26,7 @@ mod words;
 use crate::{AppEvent, record::Recorder, sprite::Mood};
 use design::{Design, design};
 pub use design::try_design;
+use memory::{Ledger, PROGRESS, Progress, REMEMBER, Remember};
 use model::*;
 pub use model::model;
 pub use scene::*;
@@ -105,6 +107,7 @@ pub fn system_prompt(scene: Option<&Scene>) -> String {
         prompt.push('\n');
         prompt.push_str(FORKS);
     }
+    prompt.push_str(&memory::page_section());
     prompt
 }
 
@@ -211,16 +214,32 @@ async fn tool_output(ctx: &Ctx, name: &str, input: &serde_json::Value) -> Result
                 return Ok("A design is already being worked out. It will reach you as its own message when it is ready; carry on until then.".into());
             }
             log("  design (started)");
+            let ledger = ctx.ledger.clone();
             let _ = tx.send(AppEvent::JaneDeep(true));
             let (backend, record, tx, designs, designing) =
                 (backend.clone(), record.clone(), tx.clone(), ctx.designs.clone(), ctx.designing.clone());
             tokio::spawn(async move {
-                let result = design(&backend, &record, input).await;
+                let result = design(&backend, &record, &ledger, input).await;
                 let _ = tx.send(AppEvent::JaneDeep(false));
                 designing.store(false, std::sync::atomic::Ordering::SeqCst);
                 let _ = designs.send(result);
             });
             Ok("Started. The design will reach you by itself in about a minute, as a message of its own; do not wait for it or ask again. Until then carry on as usual: watch, answer, teach.".into())
+        }
+        "progress" => {
+            let input: Progress = parse(input)?;
+            log(&format!("  progress: {} {}", input.name, input.outcome.name()));
+            let mut ledger = ctx.ledger.lock().unwrap();
+            ledger.mark(&input)?;
+            record.event("challenge", json!({ "action": input.outcome.name(), "name": input.name, "how": input.how }));
+            Ok(ledger.state(ctx.designing.load(std::sync::atomic::Ordering::SeqCst)))
+        }
+        "remember" => {
+            let input: Remember = parse(input)?;
+            let (notes, cut) = memory::write_page(&input.notes)?;
+            log("  remember");
+            record.event("remember", json!({ "notes": notes, "cut": cut }));
+            Ok(if cut { "Saved, but it was too long and lost its end. Send a shorter one." } else { "Saved." }.into())
         }
         name => Err(format!("Unknown tool: {name}")),
     }
@@ -302,6 +321,7 @@ struct Ctx {
     record: Recorder,
     designs: UnboundedSender<Result<String, String>>,
     designing: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ledger: std::sync::Arc<std::sync::Mutex<Ledger>>,
 }
 
 async fn turn(ctx: &Ctx, mut params: MessageCreateParams) -> anyhow::Result<MessageCreateParams> {
@@ -388,6 +408,7 @@ pub async fn run(
         record,
         designs,
         designing: Default::default(),
+        ledger: Default::default(),
     };
     let mut brain = match &ctx.backend {
         Backend::Api(_) => {
@@ -401,7 +422,9 @@ pub async fn run(
                 .add_tool(BetaTool::for_type::<WorldExec>("world_exec").description(WORLD_EXEC))
                 .add_tool(BetaTool::for_type::<Say>("say").description(SAY))
                 .add_tool(BetaTool::for_type::<Suggest>("suggest").description(SUGGEST))
-                .add_tool(BetaTool::for_type::<Design>("design").description(DESIGN));
+                .add_tool(BetaTool::for_type::<Design>("design").description(DESIGN))
+                .add_tool(BetaTool::for_type::<Progress>("progress").description(PROGRESS))
+                .add_tool(BetaTool::for_type::<Remember>("remember").description(REMEMBER));
             Brain::Api(Box::new(params))
         }
         Backend::Local => {
@@ -534,6 +557,8 @@ pub fn tool_specs() -> Vec<crate::local::ToolSpec> {
         crate::local::ToolSpec { name: "say", description: SAY, schema: schema::<Say>() },
         crate::local::ToolSpec { name: "suggest", description: SUGGEST, schema: schema::<Suggest>() },
         crate::local::ToolSpec { name: "design", description: DESIGN, schema: schema::<Design>() },
+        crate::local::ToolSpec { name: "progress", description: PROGRESS, schema: schema::<Progress>() },
+        crate::local::ToolSpec { name: "remember", description: REMEMBER, schema: schema::<Remember>() },
     ]
 }
 
