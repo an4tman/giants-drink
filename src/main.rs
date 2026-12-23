@@ -240,6 +240,7 @@ fn observe(
         screen: screen.contents().trim_end().to_string(),
         full_screen_program: screen.alternate_screen(),
         digest: tracker.report(Instant::now()),
+        failures: tracker.recent_failures(),
         trigger,
         suggestion,
     };
@@ -250,6 +251,7 @@ fn observe(
             "detail": format!("{:?}", observation.trigger),
             "full_screen_program": observation.full_screen_program,
             "digest": observation.digest,
+            "recent_failures": observation.failures,
             "suggestion": observation.suggestion,
             "screen": observation.screen,
         }),
@@ -509,10 +511,12 @@ async fn run(
     let mut awaiting_quiet = Some(true); // Some(is_session_start)
     let mut last_activity = Instant::now();
 
-    // Jane is also woken when the player sits idle at a prompt: sooner after a failure or
-    // with a half-typed line. Once per idle stretch; any key re-arms it.
+    // Jane is also woken when the player sits idle at a prompt: soon if most of what they have
+    // tried lately failed, since a beginner left alone with that gives up. Anyone else is
+    // probably thinking, and is left to it for longer than such pauses usually last (up to a
+    // minute and a half in the recorded runs). Once per idle stretch; any key re-arms it.
     let stall_short = env_seconds("GIANTS_DRINK_STALL_SHORT", 25.0);
-    let stall_long = env_seconds("GIANTS_DRINK_STALL_LONG", 60.0);
+    let stall_long = env_seconds("GIANTS_DRINK_STALL_LONG", 120.0);
     let mut last_input = Instant::now();
     let mut last_output = Instant::now();
     let mut stall_fired = false;
@@ -754,13 +758,13 @@ async fn run(
                     if line.ready() {
                         let idle = last_input.elapsed().min(last_output.elapsed());
                         let partial = line.partial();
-                        let after_failure = partial.is_none() && tracker.last_exit().is_some_and(|code| code != 0);
-                        let threshold = if partial.is_some() || after_failure { stall_short } else { stall_long };
+                        let failing = tracker.recent_failures() >= jane::REPEATED_FAILURES;
+                        let threshold = if failing { stall_short } else { stall_long };
                         if idle >= threshold {
                             stall_fired = true;
-                            let trigger = jane::Trigger::Stall { idle_secs: idle.as_secs(), partial, after_failure };
+                            let trigger = jane::Trigger::Stall { idle_secs: idle.as_secs(), partial };
                             let news = suggestion_report(&mut suggestion_news, suggestion.as_ref());
-                        observe(&observe_tx, record, parser.screen(), &mut tracker, trigger, news);
+                            observe(&observe_tx, record, parser.screen(), &mut tracker, trigger, news);
                         }
                     }
                 }

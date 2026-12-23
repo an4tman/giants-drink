@@ -39,7 +39,6 @@ pub enum Trigger {
         idle_secs: u64,
         /// What is typed on the line, if anything (empty when it is unknown).
         partial: Option<String>,
-        after_failure: bool,
     },
 }
 
@@ -60,6 +59,8 @@ pub struct Observation {
     pub full_screen_program: bool,
     /// One line per command since her last look (see `digest.rs`); may be empty.
     pub digest: String,
+    /// How many of their last five commands failed.
+    pub failures: usize,
     /// What became of her last suggestion, if there is news.
     pub suggestion: Option<String>,
 }
@@ -67,6 +68,11 @@ pub struct Observation {
 impl Observation {
     /// Folds an older observation that Jane never saw into this one.
     pub fn absorb(&mut self, older: Observation) {
+        // A stall that overtook a command she has not seen yet is not news of its own: the
+        // player may have asked her something and be waiting for the answer.
+        if older.trigger == Trigger::Enter {
+            self.trigger = Trigger::Enter;
+        }
         if let Some(old) = older.suggestion {
             self.suggestion = Some(match self.suggestion.take() {
                 Some(new) if new != old => format!("{old} {new}"),
@@ -128,12 +134,58 @@ struct Say {
 
 #[derive(Deserialize, JsonSchema)]
 struct Suggest {
+    /// Why this player should be handed the command now
+    reason: Reason,
     /// One shell command on a single line, shown as ghost text on the player's empty command line
     command: String,
     /// Shown in your bubble as the suggestion appears: what the command does and what its parts mean, under 160 characters, with backticks around commands
     comment: String,
     /// The expression on your avatar while you say the comment
     mood: Mood,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum Reason {
+    /// They are new to the command line and this is how they see it written; not for a player who is solving something
+    Teaching,
+    /// They asked you for it
+    Asked,
+    /// They have failed at this same thing again and again
+    FailedRepeatedly,
+}
+
+/// How many failures among the last five commands count as failing repeatedly.
+pub const REPEATED_FAILURES: usize = 3;
+
+/// What the gate on `suggest` knows of the player: how her last look at them came about, and
+/// how many of their last five commands had failed.
+#[derive(Clone, Copy, Default)]
+struct Look {
+    stalled: bool,
+    failures: usize,
+}
+
+/// Why a suggestion is not shown, if it is not. A capable player's idle time is thinking, and
+/// for a puzzle the thinking is the game, so time passing never earns an answer; and her word
+/// that they keep failing is checked against what the shell saw.
+fn refuse_suggestion(reason: Reason, look: Look) -> Option<String> {
+    const INSTEAD: &str = "You may still `say` something that leaves the finding to them, without the command or its missing piece, or end your turn and let them think.";
+    if look.stalled && reason != Reason::Teaching {
+        // Only when the shell bears it out is she reminded that a newcomer may be shown.
+        let newcomer = if look.failures >= REPEATED_FAILURES {
+            " If they are new to the command line and lost, rather than working on a challenge, show them, with `teaching` as the reason."
+        } else {
+            ""
+        };
+        return Some(format!(
+            "Not shown. The player has done nothing since your last look but think, and that is not a request for help. {INSTEAD} Once they ask, or try and fail again, you can offer it.{newcomer}"
+        ));
+    }
+    if reason == Reason::FailedRepeatedly && look.failures < REPEATED_FAILURES {
+        return Some(format!("Not shown. Only {} of their last 5 commands failed: they are still exploring. {INSTEAD}", look.failures));
+    }
+    None
 }
 
 fn log(line: &str) {
@@ -194,7 +246,12 @@ async fn tool_output(ctx: &Ctx, name: &str, input: &serde_json::Value) -> Result
             if command.is_empty() || command.chars().any(char::is_control) {
                 return Err("The command must be one non-empty line with no control characters.".into());
             }
-            log(&format!("  suggest: {command}"));
+            let look = *ctx.look.lock().expect("no panic while held");
+            if let Some(refusal) = refuse_suggestion(input.reason, look) {
+                log(&format!("  suggest refused ({:?}): {command}", input.reason));
+                return Err(refusal);
+            }
+            log(&format!("  suggest ({:?}): {command}", input.reason));
             let (reply, answer) = tokio::sync::oneshot::channel();
             let event = AppEvent::Suggest { command, comment: input.comment, mood: input.mood, reply };
             if tx.send(event).is_err() {
@@ -277,15 +334,15 @@ pub fn describe(observation: &Observation) -> String {
             );
         }
         Trigger::Enter => format!("[the player pressed Enter{note}]"),
-        Trigger::Stall { idle_secs, partial, after_failure } => {
+        Trigger::Stall { idle_secs, partial } => {
             let line = match partial.as_deref() {
-                None => "with an empty line".to_string(),
-                Some("") => "with something typed but not run".to_string(),
-                Some(text) => format!("with `{text}` typed but not run"),
+                None => "an empty line".to_string(),
+                Some("") => "something typed but not run".to_string(),
+                Some(text) => format!("`{text}` typed but not run"),
             };
-            let failure = if *after_failure { ", after a failed command" } else { "" };
             format!(
-                "[stall: no keys and no output for {idle_secs} s; the player is at the prompt {line}{failure}]"
+                "[quiet for {idle_secs} s: no keys, no output, the player at the prompt with {line}. They have not asked for anything. {} of their last 5 commands failed]",
+                observation.failures
             )
         }
     };
@@ -302,6 +359,7 @@ struct Ctx {
     record: Recorder,
     designs: UnboundedSender<Result<String, String>>,
     designing: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    look: std::sync::Arc<std::sync::Mutex<Look>>,
 }
 
 async fn turn(ctx: &Ctx, mut params: MessageCreateParams) -> anyhow::Result<MessageCreateParams> {
@@ -388,6 +446,7 @@ pub async fn run(
         record,
         designs,
         designing: Default::default(),
+        look: Default::default(),
     };
     let mut brain = match &ctx.backend {
         Backend::Api(_) => {
@@ -440,6 +499,11 @@ pub async fn run(
                     merged += 1;
                 }
                 log("observation");
+                // A design arriving later leaves this as it is: the player has done nothing new.
+                *ctx.look.lock().expect("no panic while held") = Look {
+                    stalled: matches!(observation.trigger, Trigger::Stall { .. }),
+                    failures: observation.failures,
+                };
                 let text = describe(&observation);
                 record.event(
                     "observation_sent",
@@ -512,12 +576,18 @@ impl Brain {
 }
 
 const WORLD_EXEC: &str = "Run a bash command as root inside the player's machine and get its output. \
-             The player does not see it run.";
+             The player does not see it run. It is stopped after 15 seconds, so nothing interactive, and anything \
+             long-lived goes in the background with its output redirected. There is no network. The player is the \
+             user `player`, home `/home/player`, with that user's rights and not yours.";
 const SAY: &str = "Show one short line in a speech bubble beside your avatar on the player's screen. \
-             The first call makes the avatar appear.";
-const SUGGEST: &str = "Offer one command as faint ghost text on the player's empty command line, with a Tab key \
-             beside it, and show your comment in the bubble at the same moment. Tab types it in (without \
-             running it); any other key dismisses it. A new suggestion replaces the last. The top rung of the hint ladder.";
+             The first call makes the avatar appear. What is in backticks is drawn as code; other markup shows as it is. \
+             The player can only answer by typing at the shell, where `yes` is a program that never stops.";
+const SUGGEST: &str = "Put one whole command on the player's empty command line as faint ghost text, with a Tab key \
+             beside it, and show your comment in the bubble at the same moment, in place of whatever it held (so do \
+             not also call `say`). Tab types it in without running it; any other key dismisses it. A new suggestion \
+             replaces the last, and your next look says what became of it. This hands over the answer: it is for \
+             teaching someone new to the command line, or for a player who asked for it or keeps failing at the same \
+             thing. The game refuses it when it does not fit what the player has done.";
 const DESIGN: &str = "Have a challenge designed with more thought than you can spare between commands. Give \
              what you have seen of the player and the state of the machine; it decides what comes next and gives back an idea, build commands, \
              ways through and hints. It works in the background: this returns at once and the design arrives about a minute later as \
@@ -547,5 +617,61 @@ mod tests {
         let prompt = system_prompt(Some(&scene));
         assert!(prompt.contains("the sea") && !prompt.contains("dead.letter"));
         assert!(system_prompt(None).contains("dead.letter"));
+    }
+
+    #[test]
+    fn idle_time_never_earns_an_answer() {
+        let stalled = |failures| Look { stalled: true, failures };
+        for failures in [0, 5] {
+            assert!(refuse_suggestion(Reason::Asked, stalled(failures)).is_some());
+            assert!(refuse_suggestion(Reason::FailedRepeatedly, stalled(failures)).is_some());
+            assert!(refuse_suggestion(Reason::Teaching, stalled(failures)).is_none());
+        }
+        // The way to help a newcomer is named only when most of what they typed failed.
+        assert!(refuse_suggestion(Reason::Asked, stalled(5)).unwrap().contains("`teaching`"));
+        assert!(!refuse_suggestion(Reason::Asked, stalled(1)).unwrap().contains("`teaching`"));
+    }
+
+    #[test]
+    fn repeated_failure_is_checked_and_asking_is_believed() {
+        let look = |failures| Look { stalled: false, failures };
+        assert!(refuse_suggestion(Reason::FailedRepeatedly, look(2)).is_some());
+        assert!(refuse_suggestion(Reason::FailedRepeatedly, look(3)).is_none());
+        assert!(refuse_suggestion(Reason::Asked, look(0)).is_none());
+        assert!(refuse_suggestion(Reason::Teaching, look(0)).is_none());
+    }
+
+    #[test]
+    fn a_suggestion_needs_a_reason() {
+        let with = |reason: Option<&str>| {
+            let mut input = json!({ "command": "ls", "comment": "", "mood": "neutral" });
+            if let Some(reason) = reason {
+                input["reason"] = reason.into();
+            }
+            serde_json::from_value::<Suggest>(input).map(|input| input.reason).ok()
+        };
+        assert_eq!(with(Some("failed_repeatedly")), Some(Reason::FailedRepeatedly));
+        assert_eq!(with(Some("they_look_stuck")), None);
+        assert_eq!(with(None), None);
+    }
+
+    #[test]
+    fn a_stall_does_not_hide_a_command_she_has_not_seen() {
+        let look = |trigger| Observation {
+            trigger,
+            screen: String::new(),
+            full_screen_program: false,
+            digest: String::new(),
+            failures: 0,
+            suggestion: None,
+        };
+        let stall = Trigger::Stall { idle_secs: 120, partial: None };
+        let mut newer = look(stall.clone());
+        newer.absorb(look(Trigger::Enter));
+        assert_eq!(newer.trigger, Trigger::Enter);
+        let mut newer = look(stall.clone());
+        newer.absorb(look(stall.clone()));
+        assert_eq!(newer.trigger, stall);
+        assert!(describe(&newer).contains("quiet for 120 s"));
     }
 }
