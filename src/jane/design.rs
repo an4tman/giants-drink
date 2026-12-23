@@ -13,7 +13,7 @@ use serde_json::json;
 use super::{memory::*, model::*, words::*};
 use crate::record::Recorder;
 
-/// The scene this run was given, for the designer to read. Empty with the stock scene.
+/// The scene this machine was given, for the designer to read. Empty with the stock scene.
 pub(super) static SCENE_NOTES: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
 #[derive(Deserialize, JsonSchema)]
@@ -61,11 +61,11 @@ fn plan_of(design: &str) -> Plan {
 }
 
 /// One slow, careful call that plans a challenge from Jane's brief, her page on the player and
-/// the session's ledger. The ledger is told what was designed.
+/// the machine's ledger. The ledger is told what was designed.
 pub(super) async fn design(backend: &Backend, record: &Recorder, ledger: &Mutex<Ledger>, brief: Design) -> Result<String, String> {
     let words = random_words().await.map(|words| format!("\n\nWords: {words}.")).unwrap_or_default();
     let ask = format!(
-        "Her page about the player from earlier visits:\n{}\n\nThe player today:\n{}\n\nThe machine as it stands:\n{}\n\nChallenges this session:\n{}{words}\n\nTricks already used on this player: {}",
+        "Her page about the player from earlier visits:\n{}\n\nThe player today:\n{}\n\nThe machine as it stands:\n{}\n\nChallenges on this machine so far:\n{}{words}\n\nTricks already used on this player: {}",
         page().unwrap_or_else(|| "none yet".into()),
         brief.player,
         brief.state,

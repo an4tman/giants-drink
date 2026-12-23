@@ -8,14 +8,15 @@ and answers with what they type. It may get bored and leave.
   play.py run --bin PATH --persona X[,Y] --runs N --label NAME [--env K=V ...]
               [--visits K] [--minutes M] [--commands C] [--jobs J] [--size COLSxROWS]
       N sessions per persona (players/X.txt). --visits plays K in a row that share a runs folder,
-      so that Jane meets a returning player. A label is one build with one set of --env.
+      so that the player comes back to the machine they left. A label is one build with one set of --env.
   play.py report LABEL[,LABEL]    numbers from the recordings, side by side
   play.py judge LABEL[,LABEL] [--reps R]    blind judges read and score the transcripts
   play.py show SESSION [--public]   one session as text: LABEL/engineer-01, or any run folder
 
 report and judge also take a run folder in place of a label. Results: out/play/LABEL/.
 Everything runs on the local claude tool (your Claude sign-in), never on the paid API. Ctrl-C
-stops all sessions and removes their containers and tmux servers; kill -9 cannot.
+stops all sessions and removes their containers, the kept ones too, and their tmux servers; kill -9
+cannot.
 """
 import argparse, glob, hashlib, json, os, random, re, shutil, signal, statistics, subprocess, sys, tempfile, threading, time
 from concurrent.futures import ThreadPoolExecutor
@@ -119,6 +120,13 @@ def words(text):
 
 # ---- One session ------------------------------------------------------------------------------
 
+def remove_kept(runs):
+    """Removes the machine that the sessions of this runs folder kept, and one put aside there."""
+    for path in glob.glob(f"{runs}/machine.json*"):
+        try: found = re.search(r'"container":\s*"(giants-drink-kept-[\d-]+)"', open(path, encoding="utf-8").read())
+        except OSError: continue
+        if found: subprocess.run(["docker", "rm", "-f", found.group(1)], capture_output=True)
+
 def persona(name):
     head, text = open(f"{HERE}/players/{name}.txt", encoding="utf-8").read().split("\n\n", 1)
     hands = {}
@@ -187,7 +195,16 @@ class Session:
         self.tmux("kill-server")
         if self.socket in socket and os.path.exists(socket): os.unlink(socket)  # tmux leaves it.
         if self.pid:
-            # The game removes its own containers; these are for when it could not.
+            # Told by the hangup, the game puts its machine in order. Nothing may be removed
+            # under it before it has gone, or it could still make another.
+            for _ in range(40):
+                if not os.path.exists(f"/proc/{self.pid}"): break
+                time.sleep(0.25)
+            else:
+                try: os.kill(self.pid, signal.SIGKILL)
+                except ProcessLookupError: pass
+            # The game removes its own containers; these are for when it could not. The one it
+            # keeps is for the next visit, and is removed after the last (`remove_kept`).
             for name in (f"giants-drink-{self.pid}", f"giants-drink-scratch-{self.pid}"):
                 subprocess.run(["docker", "rm", "-f", name], capture_output=True)
 
@@ -356,14 +373,16 @@ def play_label(options):
         # Not all at once: each start is several model calls and a container.
         STOP.wait(4 * (k % options.jobs))
         memory = ""
-        for visit in range(1, options.visits + 1):
-            if STOP.is_set(): return
-            session = Session(f"{folder}/v{visit}", binary, name, visit, options)
-            print(f"{os.path.relpath(session.folder, OUT)}: started (tmux -L {session.socket} attach -r)", flush=True)
-            end = session.go(memory)
-            print(f"{os.path.relpath(session.folder, OUT)}: {end['end']}: {end['why']}", flush=True)
-            if end["end"] in ("failed", "interrupted"): return
-            memory = "\n".join(f"- {s['did']} ({s['thought']})" for s in session.steps[-6:]) + f"\n- They stopped: {end['why']}"
+        try:
+            for visit in range(1, options.visits + 1):
+                if STOP.is_set(): return
+                session = Session(f"{folder}/v{visit}", binary, name, visit, options)
+                print(f"{os.path.relpath(session.folder, OUT)}: started (tmux -L {session.socket} attach -r)", flush=True)
+                end = session.go(memory)
+                print(f"{os.path.relpath(session.folder, OUT)}: {end['end']}: {end['why']}", flush=True)
+                if end["end"] in ("failed", "interrupted"): return
+                memory = "\n".join(f"- {s['did']} ({s['thought']})" for s in session.steps[-6:]) + f"\n- They stopped: {end['why']}"
+        finally: remove_kept(f"{folder}/runs")
     with ThreadPoolExecutor(options.jobs) as pool: list(pool.map(one, [(job, k) for k, job in enumerate(jobs)]))
 
 # ---- Reading sessions back --------------------------------------------------------------------

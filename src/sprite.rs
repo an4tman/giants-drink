@@ -452,6 +452,18 @@ impl Avatar {
         }
     }
 
+    /// She has spoken so often before, on an earlier visit: she is there from the start, in the
+    /// form she had reached.
+    pub fn come_back(&mut self, spoken: u32, area: Rect) {
+        self.spoken = spoken;
+        self.set_form(self.set.form_for(spoken));
+        self.appear(area);
+    }
+
+    pub fn spoken(&self) -> u32 {
+        self.spoken
+    }
+
     /// Keep the bubble up for as long as this is on; its reading time runs once it is off.
     pub fn pin_bubble(&mut self, pinned: bool) {
         self.pinned = pinned;

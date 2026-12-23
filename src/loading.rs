@@ -80,6 +80,20 @@ pub const WORK: [&str; 22] = [
     "not writing any of this down",
 ];
 
+/// The same for a machine that is started again: there is nothing to write, only to wake.
+pub const WAKING: [&str; 10] = [
+    "finding the switch",
+    "letting the disks spin up",
+    "checking that everything is where it was left",
+    "blowing off the dust",
+    "working out how long it has been",
+    "looking for what was running",
+    "not asking where you went",
+    "putting the clock right, more or less",
+    "waking what was asleep",
+    "acting as if nothing had happened",
+];
+
 /// How a finished line is signed off. Mostly plain, now and then less sure of itself.
 const VERDICTS: [&str; 12] =
     ["ok", "ok", "ok", "ok", "ok", "ok", "ok", "done", "done", "fine", "ok, probably", "good enough"];

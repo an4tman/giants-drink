@@ -191,10 +191,11 @@ pub async fn prepare_next(record: Recorder, blank_image: String) {
     let scratch = format!("giants-drink-scratch-{}", std::process::id());
     let started = tokio::process::Command::new("docker")
         .args([
-            "run", "-d", "--rm", "--network", "none", "--pids-limit", "1024", "--memory", "1g",
-            "--memory-swap", "1g", "--cpus", "2", "--name", &scratch, "--hostname", &scene.hostname,
-            "-u", "root", "--entrypoint", "sleep", &blank_image, "180",
+            "run", "-d", "--rm", "--name", &scratch, "--hostname", &scene.hostname,
+            "-u", "root", "--entrypoint", "sleep",
         ])
+        .args(crate::shell::LIMITS)
+        .args([&blank_image, "180"])
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .status()
@@ -261,16 +262,21 @@ pub(super) async fn exec_with_input(container: &str, command: &[&str], input: &s
     }
 }
 
-/// Plants the scene in a waiting machine, then lets the player's shell start.
+/// The designer is told of the scene, also of one that was built on an earlier visit.
+pub fn recall_scene(scene: &Scene) {
+    let _ = SCENE_NOTES.set(format!("Its premise: {}\n{}", scene.premise, scene.notes));
+}
+
+/// Plants the scene in a waiting machine. Its shell is let start by `machine::release`.
 pub async fn build_scene(container: &str, scene: &mut Scene, record: &Recorder) {
     let minute = Duration::from_secs(60);
     let login = format!("{}\n", scene.login);
     exec_with_input(container, &["sh", "-c", "mkdir -p /etc/outpost && cat > /etc/outpost/login"], &login, minute).await;
     // Background processes a script leaves behind keep the pipes open; the limit covers that.
     scene.log = exec_with_input(container, &["bash", "-l", "-s"], &scene.build, minute).await;
-    exec_with_input(container, &["sh", "-c", "chown -R player:player /home/player 2>/dev/null; touch /run/outpost-ready"], "", minute).await;
+    exec_with_input(container, &["sh", "-c", "chown -R player:player /home/player 2>/dev/null"], "", minute).await;
     record.event("scene_built", json!({ "hostname": scene.hostname, "login": scene.login, "premise": scene.premise, "log": scene.log }));
-    let _ = SCENE_NOTES.set(format!("Its premise: {}\n{}", scene.premise, scene.notes));
+    recall_scene(scene);
 }
 
 pub(super) const LOADING_WRITER: &str = include_str!("../prompts/loading.txt");

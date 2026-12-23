@@ -1,6 +1,7 @@
 //! Jane's conversation with the model: her turns, and the handover to a fresh conversation
 //! when one grows too long. What happened to her is never dropped because a call failed: her
 //! commands have already changed the player's machine, so she has to remember giving them.
+//! For the same reason it can be put away when the player leaves and taken up on the next visit.
 
 use std::{
     sync::atomic::Ordering,
@@ -11,10 +12,14 @@ use anthropic::{
     Client,
     types::beta::messages::{BetaContentBlock, BetaMessageParam, BetaStopReason, MessageCreateParams},
 };
-use serde_json::json;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 
-use super::{Ctx, log, run_tool};
+use super::{Ctx, log, memory::PAGE_INTRO, run_tool};
 use crate::local::{MAX_STEPS, Reply, Session};
+
+/// Leads in a conversation that is told to a new model or process as text.
+const CARRIED: &str = "[The program that carries this conversation stopped and was started again. This is the conversation up to now, written out. Carry on from the end of it.]\n\n";
 
 const HANDOVER: &str = include_str!("../prompts/handover.txt");
 
@@ -43,6 +48,22 @@ struct Turn {
     output_tokens: u64,
 }
 
+/// A conversation as it is put away between visits.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub(super) struct Saved {
+    talk: SavedTalk,
+    notice: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "form", rename_all = "lowercase")]
+enum SavedTalk {
+    /// All that was sent to the API and all that came back, untouched. The model's thinking is
+    /// bound to exactly this and no other beginning.
+    Exact { model: Value, system: Value, tools: Value, messages: Vec<Value> },
+    Written { text: String },
+}
+
 pub(super) struct Brain {
     talk: Talk,
     context: u64,
@@ -64,6 +85,10 @@ enum Talk {
 struct Api {
     client: Client,
     params: MessageCreateParams,
+    /// Her prompt as it would be written now, for a conversation that begins now.
+    system: Box<dyn Fn() -> String + Send + Sync>,
+    /// The history is from an earlier visit, and the API has not yet accepted it.
+    replayed: bool,
     /// How much of the history belongs to turns that ended normally.
     settled: usize,
     /// The last turn was refused at once.
@@ -76,6 +101,8 @@ struct Local {
     start: Box<dyn Fn() -> Result<Session, String> + Send + Sync>,
     session: Option<Session>,
     transcript: String,
+    /// The answer that is coming in. Kept here so that it is not lost with a turn that is dropped.
+    reply: Reply,
     /// Whether the running process has been told what is in the transcript.
     told: bool,
     /// Whether the transcript was begun with an earlier process.
@@ -87,16 +114,98 @@ impl Brain {
         Self { talk, context: 0, threshold, hand_over_at: threshold, notice: None }
     }
 
-    pub(super) fn api(client: Client, params: MessageCreateParams) -> Self {
-        Self::new(Talk::Api(Box::new(Api { client, params, settled: 0, refused: false })), threshold())
+    /// `system` writes her prompt; it is asked again for each new conversation.
+    pub(super) fn api(client: Client, params: MessageCreateParams, system: impl Fn() -> String + Send + Sync + 'static) -> Self {
+        let params = params.system(system());
+        let api = Api { client, params, system: Box::new(system), replayed: false, settled: 0, refused: false };
+        Self::new(Talk::Api(Box::new(api)), threshold())
     }
 
-    /// `start` starts a new `claude` process that knows only Jane's instructions.
+    /// `start` starts a new `claude` process that knows only Jane's instructions, as they are now.
     pub(super) fn local(start: impl Fn() -> Result<Session, String> + Send + Sync + 'static) -> Self {
         // Started now to be ready for the first turn. If that fails, the turn tries again.
         let session = start().ok();
-        let local = Local { start: Box::new(start), session, transcript: String::new(), told: false, restarted: false };
+        let local = Local { start: Box::new(start), session, transcript: String::new(), reply: Reply::default(), told: false, restarted: false };
         Self::new(Talk::Local(Box::new(local)), threshold())
+    }
+
+    /// The conversation as it stands, also in the middle of a turn.
+    pub(super) fn saved(&self) -> Saved {
+        let talk = match &self.talk {
+            Talk::Api(api) => {
+                let sent = json!(api.params);
+                SavedTalk::Exact {
+                    model: sent["model"].clone(),
+                    system: sent["system"].clone(),
+                    tools: sent["tools"].clone(),
+                    messages: api.params.messages.iter().map(|message| json!(message)).collect(),
+                }
+            }
+            Talk::Local(local) => {
+                let mut text = local.transcript.clone();
+                for step in &local.reply.steps {
+                    add(&mut text, step);
+                }
+                SavedTalk::Written { text }
+            }
+        };
+        Saved { talk, notice: self.notice.clone() }
+    }
+
+    /// Takes up a conversation from an earlier visit. It goes on word for word if nothing before
+    /// it has changed since: the backend, the model, the tools, or the game's part of the prompt.
+    /// Otherwise it is told as text. Returns whether it goes on word for word.
+    pub(super) fn take_up(&mut self, saved: Saved) -> bool {
+        self.notice = saved.notice;
+        match (&mut self.talk, saved.talk) {
+            (Talk::Api(api), SavedTalk::Exact { model, system, tools, messages }) => {
+                let now = json!(api.params);
+                let same = model == now["model"] && tools == now["tools"] && games_part(&system) == games_part(&now["system"]);
+                if same && let Some(system) = system.as_str() {
+                    api.params = api.params.clone().system(system);
+                    api.params.messages = messages.into_iter().map(BetaMessageParam::from_raw).collect();
+                    api.settled = api.params.messages.len();
+                    api.replayed = true;
+                    return true;
+                }
+                api.begin_with(format!("{CARRIED}{}", written_out(&messages)));
+            }
+            (Talk::Api(api), SavedTalk::Written { text }) => api.begin_with(format!("{CARRIED}{text}")),
+            (Talk::Local(local), talk) => {
+                local.transcript = match talk {
+                    SavedTalk::Exact { messages, .. } => written_out(&messages),
+                    SavedTalk::Written { text } => text,
+                };
+                (local.told, local.restarted) = (false, true);
+            }
+        }
+        false
+    }
+
+    /// Something for Jane to be told at the start of her next turn.
+    pub(super) fn mention(&mut self, text: String) {
+        self.notice = Some(match self.notice.take() {
+            Some(notice) => format!("{notice}\n\n{text}"),
+            None => text,
+        });
+    }
+
+    /// The player left in the middle of a turn, which has been dropped.
+    pub(super) fn cut_off(&mut self) {
+        self.notice = Some("[Your last turn was cut short: the player left. What you had done by then stands.]".into());
+    }
+
+    /// Adds something to the conversation that Jane is given no turn to answer.
+    pub(super) fn overhear(&mut self, text: String) {
+        match &mut self.talk {
+            Talk::Api(api) => api.params.messages.push(BetaMessageParam::user(text)),
+            Talk::Local(local) => {
+                for step in std::mem::take(&mut local.reply).steps {
+                    add(&mut local.transcript, &step);
+                }
+                add(&mut local.transcript, &text);
+            }
+        }
     }
 
     /// One turn: Jane is told `text` and acts on it through her tools. If it fails, `text` and
@@ -182,14 +291,47 @@ impl Brain {
     }
 }
 
+/// The part of her prompt that comes from the game and not from the page about the player.
+fn games_part(system: &Value) -> Option<&str> {
+    system.as_str()?.split_once(PAGE_INTRO).map(|(game, _)| game)
+}
+
+/// A history as text, in the words `local.rs` uses. Her thinking is left out: it is of no use
+/// outside the conversation it was thought in.
+fn written_out(messages: &[Value]) -> String {
+    let mut text = String::new();
+    for message in messages {
+        let hers = message["role"] == "assistant";
+        let content = &message["content"];
+        let whole = content.as_str().map(|text| vec![json!({ "type": "text", "text": text })]);
+        for block in whole.as_ref().or(content.as_array()).into_iter().flatten() {
+            match block["type"].as_str() {
+                Some("text") => {
+                    let said = block["text"].as_str().unwrap_or_default();
+                    let said = said.strip_prefix(CARRIED).unwrap_or(said);
+                    if hers { add(&mut text, &format!("[You wrote: {said}]")) } else { add(&mut text, said) }
+                }
+                Some("tool_use") => {
+                    add(&mut text, &format!("[You called `{}` with {}]", block["name"].as_str().unwrap_or("?"), block["input"]));
+                }
+                Some("tool_result") => {
+                    let result = &block["content"];
+                    let parts = result.as_array().into_iter().flatten().filter_map(|part| part["text"].as_str());
+                    let result = result.as_str().map(str::to_string).unwrap_or_else(|| parts.collect());
+                    add(&mut text, &format!("[The answer: {result}]"));
+                }
+                _ => {}
+            }
+        }
+    }
+    text
+}
+
 impl Talk {
     /// A new conversation that starts with `note`.
     fn begin_again(&mut self, note: String) {
         match self {
-            Talk::Api(api) => {
-                api.params.messages = vec![BetaMessageParam::user(note)];
-                api.settled = 1;
-            }
+            Talk::Api(api) => api.begin_with(note),
             Talk::Local(local) => {
                 local.transcript = note;
                 local.session = (local.start)().ok();
@@ -201,6 +343,13 @@ impl Talk {
 }
 
 impl Api {
+    fn begin_with(&mut self, text: String) {
+        self.params = self.params.clone().system((self.system)());
+        self.params.messages = vec![BetaMessageParam::user(text)];
+        self.settled = 1;
+        self.replayed = false;
+    }
+
     /// Each finished step (a reply and the results of its tool calls) goes into the history as
     /// it happens, so the history is valid wherever the turn stops.
     async fn turn(&mut self, ctx: &Ctx, text: String, turn: &mut Turn) -> anyhow::Result<End> {
@@ -208,7 +357,20 @@ impl Api {
         self.params.messages.push(BetaMessageParam::user(text));
         for _ in 0..MAX_STEPS {
             let sent = Instant::now();
-            let mut reply = self.client.beta().messages().create(&self.params).await?;
+            let mut reply = match self.client.beta().messages().create(&self.params).await {
+                Ok(reply) => reply,
+                // A saved history that the API will not take would be refused every time, so it
+                // is told as text instead.
+                Err(error) if self.replayed && bound_elsewhere(&error.to_string()) => {
+                    log(&format!("the saved conversation was refused: {error}"));
+                    ctx.record.event("retold", json!({ "why": error.to_string() }));
+                    let messages: Vec<Value> = self.params.messages.iter().map(|message| json!(message)).collect();
+                    self.begin_with(format!("{CARRIED}{}", written_out(&messages)));
+                    continue;
+                }
+                Err(error) => return Err(error.into()),
+            };
+            self.replayed = false;
             let usage = &reply.usage;
             turn.context = (usage.input_tokens
                 + usage.cache_read_input_tokens.unwrap_or(0)
@@ -278,6 +440,12 @@ impl Api {
     }
 }
 
+/// Whether an error is about the thinking in the history and not about anything else.
+fn bound_elsewhere(error: &str) -> bool {
+    let error = error.to_lowercase();
+    ["thinking", "signature", "different conversation"].iter().any(|sign| error.contains(sign))
+}
+
 impl Local {
     /// Any failure ends the process, since what it still remembers is then uncertain; the next
     /// one is given the transcript.
@@ -292,15 +460,13 @@ impl Local {
             let message = match (self.told, self.restarted) {
                 (true, _) => text.clone(),
                 (false, false) => self.transcript.clone(),
-                (false, true) => format!(
-                    "[The program that carries this conversation stopped and was started again. This is the conversation up to now, written out. Carry on from the end of it.]\n\n{}",
-                    self.transcript
-                ),
+                (false, true) => format!("{CARRIED}{}", self.transcript),
             };
             self.told = true;
             let sent = Instant::now();
-            let mut reply = Reply::default();
-            let end = session.turn(&message, &mut reply).await;
+            self.reply = Reply::default();
+            let end = session.turn(&message, &mut self.reply).await;
+            let reply = std::mem::take(&mut self.reply);
             for step in &reply.steps {
                 add(&mut self.transcript, step);
             }
@@ -380,9 +546,18 @@ mod tests {
 
     fn api(mock: &MockHttpClient) -> Brain {
         let params = MessageCreateParams::new("claude-opus-5-5", Vec::<BetaMessageParam>::new(), 100);
-        let mut brain = Brain::api(mock.client(), params);
+        let mut brain = Brain::api(mock.client(), params, || prompt("rules"));
         (brain.threshold, brain.hand_over_at) = (1000, 1000);
         brain
+    }
+
+    fn prompt(rules: &str) -> String {
+        format!("{rules}\n\n{PAGE_INTRO}\nlikes awk")
+    }
+
+    /// As on a new visit: through text and back.
+    fn put_away(brain: &Brain) -> Saved {
+        serde_json::from_str(&serde_json::to_string(&brain.saved()).unwrap()).unwrap()
     }
 
     fn call(id: &str) -> BetaMessage {
@@ -509,6 +684,138 @@ mod tests {
         brain.think(&ctx(), "next".into()).await.unwrap();
         let sent = mock.last_request().json()["messages"].to_string();
         assert!(sent.contains("a door in /srv") && sent.contains("next") && !sent.contains("go"));
+    }
+
+    /// A reply that thinks, with a field and a block this program knows nothing of.
+    fn thoughtful() -> BetaMessage {
+        serde_json::from_value(json!({
+            "id": "msg_1", "type": "message", "role": "assistant", "model": "claude-opus-5-5",
+            "stop_reason": "end_turn", "stop_sequence": null, "usage": { "input_tokens": 1, "output_tokens": 1 },
+            "content": [
+                { "type": "thinking", "thinking": "", "signature": "c2ln+/=" },
+                { "type": "something_new", "data": [1, { "b": null }] },
+                { "type": "text", "text": "mm", "citations": null },
+            ],
+        }))
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn an_unchanged_conversation_goes_on_word_for_word() {
+        let mock = MockHttpClient::new();
+        mock.push_message(call("a")).push_message(thoughtful()).push_message(BetaMessage::mock("ok")).push_message(BetaMessage::mock("ok"));
+        let mut brain = api(&mock);
+        brain.think(&ctx(), "one".into()).await.unwrap();
+        brain.think(&ctx(), "two".into()).await.unwrap();
+        let before = mock.last_request().json();
+
+        // Since then she has rewritten her page, which is no change of the game's.
+        let params = MessageCreateParams::new("claude-opus-5-5", Vec::<BetaMessageParam>::new(), 100);
+        let mut later = Brain::api(mock.client(), params, || prompt("rules").replace("awk", "sed"));
+        assert!(later.take_up(put_away(&brain)));
+        later.mention("you were away".into());
+        later.think(&ctx(), "three".into()).await.unwrap();
+        let after = mock.last_request().json();
+        assert_eq!(after["system"], before["system"]);
+        assert_eq!(after["tools"], before["tools"]);
+        let (sent, now) = (before["messages"].as_array().unwrap(), after["messages"].as_array().unwrap());
+        assert_eq!(now[..sent.len()], sent[..]);
+        assert!(now[3].to_string().contains("c2ln+/=") && now[3].to_string().contains("something_new"), "{}", now[3]);
+        assert_eq!(now.len(), sent.len() + 2);
+        let last = now.last().unwrap().to_string();
+        assert!(last.contains("you were away") && last.contains("three"));
+    }
+
+    #[tokio::test]
+    async fn a_changed_game_is_told_the_conversation_as_text() {
+        let mock = MockHttpClient::new();
+        mock.push_message(call("a")).push_message(thoughtful());
+        let mut brain = api(&mock);
+        brain.think(&ctx(), "one".into()).await.unwrap();
+        let saved = put_away(&brain);
+
+        for (model, rules) in [("claude-opus-5-5", "other rules"), ("claude-opus-5-6", "rules")] {
+            mock.push_message(BetaMessage::mock("ok"));
+            let params = MessageCreateParams::new(model, Vec::<BetaMessageParam>::new(), 100);
+            let mut later = Brain::api(mock.client(), params, move || prompt(rules));
+            assert!(!later.take_up(saved.clone()));
+            later.think(&ctx(), "two".into()).await.unwrap();
+            let sent = mock.last_request().json();
+            assert!(sent["system"].as_str().unwrap().starts_with(rules));
+            let messages = sent["messages"].as_array().unwrap();
+            assert_eq!(messages.len(), 2);
+            let told = messages[0].to_string();
+            for part in ["This is the conversation up to now", "one", "You called `say`", "The answer: shown", "You wrote: mm"] {
+                assert!(told.contains(part), "{part} is missing from {told}");
+            }
+            assert!(!told.contains("c2ln"));
+            // Told a second time, it is not wrapped a second time.
+            assert_eq!(written_out(put_away_messages(&later).as_slice()).matches("up to now").count(), 0);
+        }
+    }
+
+    fn put_away_messages(brain: &Brain) -> Vec<Value> {
+        let SavedTalk::Exact { messages, .. } = put_away(brain).talk else { panic!("not the API") };
+        messages
+    }
+
+    #[tokio::test]
+    async fn a_saved_conversation_the_api_refuses_is_told_as_text() {
+        let mock = MockHttpClient::new();
+        mock.push_message(thoughtful());
+        let mut brain = api(&mock);
+        brain.think(&ctx(), "one".into()).await.unwrap();
+        let mut later = api(&mock);
+        assert!(later.take_up(put_away(&brain)));
+        mock.push_api_error(400, ErrorType::InvalidRequest, "messages.1.content.0: `thinking` block is bound to a different conversation");
+        mock.push_message(BetaMessage::mock("ok"));
+        assert_eq!(later.think(&ctx(), "two".into()).await.unwrap(), End::Done);
+        let sent = mock.last_request().json()["messages"].to_string();
+        assert!(sent.contains("up to now") && sent.contains("one") && sent.contains("two") && !sent.contains("c2ln"));
+        // Any other error leaves the history as it is.
+        let mut later = api(&mock);
+        later.take_up(put_away(&brain));
+        mock.push_api_error(400, ErrorType::InvalidRequest, "Your credit balance is too low");
+        assert!(later.think(&ctx(), "two".into()).await.is_err());
+        assert_eq!(history(&later).len(), 3);
+    }
+
+    #[tokio::test]
+    async fn a_conversation_changes_backends_as_text() {
+        let mock = MockHttpClient::new();
+        mock.push_message(call("a")).push_message(BetaMessage::mock("ok"));
+        let mut brain = api(&mock);
+        brain.think(&ctx(), "one".into()).await.unwrap();
+        let mut local = Brain::local(|| Err("not started".into()));
+        assert!(!local.take_up(put_away(&brain)));
+        let Talk::Local(talk) = &local.talk else { panic!("not local") };
+        assert!(talk.restarted && talk.transcript.contains("You called `say`"));
+        // And back again.
+        let mut api = api(&mock);
+        assert!(!api.take_up(put_away(&local)));
+        assert!(history(&api)[0].to_string().contains("You called `say`"));
+    }
+
+    #[tokio::test]
+    async fn a_turn_cut_off_by_leaving_keeps_what_was_done() {
+        // Does one thing and is then never heard of again.
+        let mut brain = Brain::local(|| {
+            let mut command = tokio::process::Command::new("bash");
+            command.args(["-c", r#"read a
+                echo '{"type":"assistant","message":{"model":"m","content":[{"type":"tool_use","name":"mcp__jane__world_exec","input":{"command":"mkdir /srv/door"}}]}}'
+                sleep 60"#]).kill_on_drop(true);
+            Session::spawn(command)
+        });
+        let left = tokio::time::timeout(Duration::from_millis(500), brain.think(&ctx(), "one".into())).await;
+        assert!(left.is_err());
+        brain.cut_off();
+        brain.overhear("exit".into());
+        let mut later = Brain::local(|| Err("not started".into()));
+        later.take_up(put_away(&brain));
+        let Talk::Local(talk) = &later.talk else { panic!("not local") };
+        let at = |part: &str| talk.transcript.find(part).unwrap_or_else(|| panic!("no {part}"));
+        assert!(at("one") < at("mkdir /srv/door") && at("mkdir /srv/door") < at("exit"));
+        assert!(later.notice.unwrap().contains("the player left"));
     }
 
     #[tokio::test]

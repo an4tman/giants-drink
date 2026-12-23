@@ -1,7 +1,7 @@
 # Giant's Drink
 
 A terminal with something living in it. The player gets what looks like an ordinary shell.
-Jane, a model watching from above, studies how they work, reshapes the machine and
+A presence without a name, played by a model watching from above, studies how they work, reshapes the machine and
 eventually shows herself.
 
 This is a spike: it proves the stack, not the game.
@@ -14,22 +14,26 @@ ant auth login                             # or set ANTHROPIC_API_KEY
 cargo run
 ```
 
-- `F12` quits. So does exiting the shell.
+- `F12` quits. So does exiting the shell, or closing the terminal.
+- Your machine is kept. Quitting switches it off, and the next `cargo run` switches it on again: your
+  files, your shell's history, what she has built and all she remembers are there, and what was running
+  is started again. `cargo run -- new` starts a new machine; it asks first, because the old one is
+  removed with everything in it.
 - The mouse wheel and `PageUp` / `PageDown` scroll back through the shell's output (so do
   `Shift+PageUp` / `Shift+PageDown`); typing returns to the bottom. In a full-screen program such
   as `less`, `man` or `vim` they go to the program instead.
 - The game takes the mouse for this, so it does its own text selection: drag to select, double-click
-  a word, triple-click a line. The text (Jane's bubbles included) is copied on release to the
+  a word, triple-click a line. The text (her bubbles included) is copied on release to the
   clipboard and the primary selection through OSC 52, which Alacritty, kitty, foot, WezTerm and tmux
   act on. In a terminal without OSC 52, hold `Shift` for the terminal's own selection; pasting with
   the middle button also needs `Shift`.
-- `GIANTS_DRINK_NO_JANE=1` runs without the model (no API use).
+- `GIANTS_DRINK_NO_JANE=1` runs without her (no API use).
 - `GIANTS_DRINK_DEMO=1` shows the avatar at once with a canned line, and offers a canned
   suggestion (`ls -a`) on the first empty prompt.
 - `GIANTS_DRINK_IMAGE` picks the container image (default `giants-drink-world`).
 - `GIANTS_DRINK_MODEL` picks the model (default `claude-opus-5-5`).
 - `GIANTS_DRINK_DESIGN_MODEL` picks the model for the `design` tool, the slower high-effort call that plans each challenge (default: the same model).
-- Each run plays in a scene written for it alone: at startup the model writes a premise, a login
+- Each new machine plays in a scene written for it alone: at startup the model writes a premise, a login
   notice and a build script, and the game plants them in a blank machine (`giants-drink-world:blank`,
   or `GIANTS_DRINK_BLANK_IMAGE`) before the prompt appears. What makes each scene
   different is three words drawn at random from the dictionary in the world image
@@ -39,12 +43,25 @@ cargo run
   has already used on this player (`tricks.log`). `tools/lab/lab.py` is the rig these prompts were
   compared with: it writes scenes from several candidate prompts and has blind judges score them
   and group the ones that are alike.
-- Jane keeps one page about the player between runs: how they work, what they know and enjoy, how they
+- One machine is kept, as a stopped container (`giants-drink-kept-…`). What the game knows of it is in
+  `machine.json` beside the runs: the container's name, the scene, the challenges, what was running and
+  her conversation, which **holds what the screen showed, so also anything secret you typed**. It is
+  saved after each of her turns, so a crash or a power cut costs little, and it is kept even when
+  recording is off. A second game started at the same time gets a machine of its own that is thrown away.
+  If the container is gone or will not start the game says so and makes a new one. A machine takes disk
+  space for as long as it is kept, and docker sets no limit to it.
+- The machine is off between plays: files stay, processes do not. At each start the game runs
+  `/etc/rc.local` in it as root, if there is one; its output is in `/var/log/boot.log`. If something that
+  was running is still missing after that, she gets one turn, of at most a minute, to put it right
+  before the prompt appears; if not, the prompt is there at once.
+- `GIANTS_DRINK_NO_JANE`, `GIANTS_DRINK_DEMO` and the hand-made scene use a machine that is thrown away
+  and never touch the kept one.
+- She keeps one page about the player between runs: how they work, what they know and enjoy, how they
   like to be helped. It is `player.md`, beside the runs, plain text of at most 200 words, and yours: read
-  it, correct it, or delete it to be a stranger again. She rewrites it as she plays, is told that it may
+  it, correct it, or delete it. With `new` as well, you are a stranger again. She rewrites it as she plays, is told that it may
   be out of date or about someone else, and is told to leave out secrets and personal details. It goes
   to the model as part of her prompt and with each design, and is kept even when recording is off.
-- There is no ending. The game keeps a record of the session's challenges and how each one ended, and
+- There is no ending. The game keeps a record of the challenges on a machine and how each one ended, and
   they group into chapters: one opens a question about the machine, others deepen it, and after about
   three finished ones comes a turn that changes the machine for good and opens a larger question.
 - `tools/lab/play.py` measures play itself: a small model with a persona (`tools/lab/players/`) sits at
@@ -63,14 +80,14 @@ cargo run
   back within eight seconds.
 - `GIANTS_DRINK_BACKEND=claude` is a test backend: every model call goes through the local
   `claude` command-line tool (Claude Code, on your own Claude sign-in) in place of the Anthropic
-  API, so the game can be played and tested without API credits. Jane's tools reach it through a
+  API, so the game can be played and tested without API credits. Her tools reach it through a
   small MCP bridge (`giants-drink mcp-bridge`, started by `claude` itself; see `src/local.rs`).
   Same prompts, same tools, same recordings; timings and token counts are not comparable with
   the API's, and it draws on your plan's usage limits.
 - `GIANTS_DRINK_SCENE=stock` uses the hand-made scene in the default image instead; so does a run
-  with no credentials or with Jane off. `GIANTS_DRINK_SCENE_EFFORT` (`low`, `medium`, `high`;
+  with no credentials or with her switched off. `GIANTS_DRINK_SCENE_EFFORT` (`low`, `medium`, `high`;
   default `low`) trades a longer start for a more worked-out scene.
-- `cargo run -- gallery` shows Jane's sprites and movement with no container and no API use.
+- `cargo run -- gallery` shows her sprites and movement with no container and no API use.
 - Sprites are read from `GIANTS_DRINK_SPRITES`, else `assets/jane.sprites` in the current
   directory, else the copy built into the program. They are half-block pixel art (two
   pixels per cell, true colour); the format is described at the top of the file.
@@ -78,22 +95,22 @@ cargo run
   the temp directory, and `cargo test snapshots -- --ignored` writes the sheet, growth
   stages, moods and bubbles to `target/snapshots`. `python3 tools/cells_to_png.py FILE...`
   (needs Pillow) turns them into PNGs.
-- `GIANTS_DRINK_PROMPT` picks Jane's prompt: `short` (the default, `src/prompts/jane.txt`), `long`
+- `GIANTS_DRINK_PROMPT` picks her prompt: `short` (the default, `src/prompts/jane.txt`), `long`
   (the earlier one, `jane-long.txt`, kept word for word for comparison) or `forks` (the long one plus
   the experimental forks and noticing-aloud section). `meta.json` names the one in use.
-- Jane's actions are logged to `giants-drink-jane.log` in the system temp directory.
+- Her actions are logged to `giants-drink-jane.log` in the system temp directory.
 - `GIANTS_DRINK_STALL_SHORT` / `GIANTS_DRINK_STALL_LONG` (seconds, default 25 / 120) set when
-  an idle player wakes Jane: the short wait when three or more of their last five commands failed,
+  an idle player wakes her: the short wait when three or more of their last five commands failed,
   the long one otherwise (half of it before their first command). In the recorded runs that line parts the beginner, who was helped by being
   asked after early, from the capable player, who was thinking.
-- `GIANTS_DRINK_HANDOVER_TOKENS` (default 120000) is the size at which Jane's conversation is handed
+- `GIANTS_DRINK_HANDOVER_TOKENS` (default 120000) is the size at which her conversation is handed
   over: she writes a note to herself and carries on in a new conversation that starts from it, so a
   session can run for as long as the player likes. The note is in the recording (`handover`).
 - Every run is recorded to `~/.local/share/giants-drink/runs/<YYYYMMDD-HHMMSS>/` (under
   `$XDG_DATA_HOME` if set; `GIANTS_DRINK_RUNS` picks another folder, `GIANTS_DRINK_NO_RECORD=1`
   turns it off): `meta.json` (model, prompt variant and full prompt, commit, terminal size,
   image), `screen.cast` (the shell output; `asciinema play screen.cast` replays it) and
-  `events.jsonl` (every key press, wheel notch, paste and resize, each observation sent to Jane, her replies
+  `events.jsonl` (every key press, wheel notch, paste and resize, each observation sent to her, her replies
   with latency and tokens, her tool calls and their results). **Recordings contain everything
   typed, including anything secret you type or paste. They stay on this machine; nothing
   uploads them.**
@@ -103,24 +120,25 @@ cargo run
 | File | Role |
 |---|---|
 | `src/shell.rs` | Starts the player's container (no network) on a pseudo-terminal |
+| `src/machine.rs` | The machine that is kept: its file, its lock, starting and stopping it, and what was running (`src/running.pl`) |
 | `src/term.rs` | Paints the `vt100` emulator's grid into the Ratatui frame, and the note shown while scrolled back |
 | `src/keys.rs` | Encodes key presses as terminal bytes; decides where paging keys and the wheel go |
-| `src/sprite.rs` | Jane's avatar: pixel compositing, movement, growth and speech bubble, drawn over the terminal |
+| `src/sprite.rs` | Her avatar: pixel compositing, movement, growth and speech bubble, drawn over the terminal |
 | `src/sprites.rs` | Reads the sprite file |
 | `assets/jane.sprites` | Her forms, faces and growth order, as editable text |
 | `src/gallery.rs` | The gallery, and the screen dumps used for snapshots |
 | `tools/cells_to_png.py` | Renders a screen dump to a PNG, half-blocks drawn exactly |
-| `src/jane.rs` | Jane's loop: screen in, `world_exec` / `say` tool calls out |
-| `src/jane/brain.rs` | Her conversation with the model: turns, what is kept when one fails, and the handover |
+| `src/jane.rs` | Her loop ("Jane" is a label in the code only): screen in, `world_exec` / `say` tool calls out |
+| `src/jane/brain.rs` | Her conversation with the model: turns, what is kept when one fails, the handover, and taking it up again on the next visit |
 | `src/jane/design.rs` | The designer: one slow call that plans the next challenge and says where it sits in its chapter |
-| `src/jane/memory.rs` | The session's ledger of challenges, and the page about the player that outlives it |
-| `src/ghost.rs` | Jane's suggestions: ghost text and a Tab chip on the empty command line |
-| `src/digest.rs` | Prompt marks and the per-command input digest Jane reads |
+| `src/jane/memory.rs` | The machine's ledger of challenges, and the page about the player that outlives it |
+| `src/ghost.rs` | Her suggestions: ghost text and a Tab chip on the empty command line |
+| `src/digest.rs` | Prompt marks and the per-command input digest she reads |
 | `src/record.rs` | The run recording: header, asciicast and event log, written off the UI thread |
 | `world/Dockerfile` | The machine's starting state |
 | `world/rootfs/` | The opening scene's planted files, copied over the image's root |
 
-Jane sees the visible screen after each Enter, once output has been quiet for 700 ms.
+She sees the visible screen after each Enter, once output has been quiet for 700 ms.
 With it comes a digest of how each command was typed (time to the first key, time typing,
 erasures, Tabs, history recalls, abandoned lines, exit status, time since the previous command).
 She is also woken when the player sits idle at a prompt, but idle time never earns an answer: the game
@@ -142,6 +160,6 @@ the GNU General Public License as published by the Free Software Foundation, eit
 text is in [LICENSE](LICENSE). The licence covers everything in this repository: the code,
 the prompts and the sprites.
 
-The names "Jane" and "Giant's Drink" are borrowed with affection from Orson Scott Card's
+The name "Giant's Drink" is borrowed with affection from Orson Scott Card's
 Ender books. This is an unofficial homage, not affiliated with or endorsed by the author or
-his publishers, and the licence above grants no rights in those names.
+his publishers, and the licence above grants no rights in that name.
