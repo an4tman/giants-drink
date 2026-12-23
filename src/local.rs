@@ -41,14 +41,32 @@ fn bare(command: &mut tokio::process::Command, system: &str, model: &str, effort
         .kill_on_drop(true);
 }
 
+/// The most replies one of Jane's turns may take. Only there to stop a runaway: building a
+/// large challenge has taken more than ten.
+pub const MAX_STEPS: usize = 40;
+
 /// What one reply amounted to.
 #[derive(Debug, Default)]
 pub struct Reply {
     pub text: String,
     pub model: String,
     pub output_tokens: u64,
+    /// The size of the conversation at the last call to the model.
+    pub context_tokens: u64,
     pub stop_reason: String,
     pub tool_calls: Vec<String>,
+    /// What was said and done, in order, in words.
+    pub steps: Vec<String>,
+    /// Stopped at `MAX_STEPS`.
+    pub cut_short: bool,
+}
+
+/// Why a turn failed.
+#[derive(Debug)]
+pub struct Failure {
+    pub why: String,
+    /// The `claude` process is gone, as opposed to having answered with an error or not at all.
+    pub died: bool,
 }
 
 /// Folds one line of `claude`'s event stream into `reply`. Returns `Some` when the line is
@@ -61,12 +79,39 @@ pub fn absorb(line: &str, reply: &mut Reply) -> Option<Result<(), String>> {
             if let Some(model) = message["model"].as_str() {
                 reply.model = model.to_string();
             }
-            reply.output_tokens += message["usage"]["output_tokens"].as_u64().unwrap_or(0);
+            let count = |name: &str| message["usage"][name].as_u64().unwrap_or(0);
+            reply.output_tokens += count("output_tokens");
+            let context =
+                count("input_tokens") + count("cache_read_input_tokens") + count("cache_creation_input_tokens");
+            if context > 0 {
+                reply.context_tokens = context;
+            }
             for block in message["content"].as_array().into_iter().flatten() {
                 match block["type"].as_str() {
-                    Some("text") => reply.text.push_str(block["text"].as_str().unwrap_or("")),
-                    Some("tool_use") => reply.tool_calls.push(block["name"].as_str().unwrap_or("?").to_string()),
+                    Some("text") => {
+                        let text = block["text"].as_str().unwrap_or("");
+                        reply.text.push_str(text);
+                        reply.steps.push(format!("[You wrote: {text}]"));
+                    }
+                    Some("tool_use") => {
+                        let name = block["name"].as_str().unwrap_or("?");
+                        reply.tool_calls.push(name.to_string());
+                        let name = name.rsplit("__").next().unwrap_or(name);
+                        reply.steps.push(format!("[You called `{name}` with {}]", block["input"]));
+                    }
                     _ => {}
+                }
+            }
+            None
+        }
+        // The results of her tool calls come back as messages from the user.
+        "user" => {
+            for block in event["message"]["content"].as_array().into_iter().flatten() {
+                if block["type"].as_str() == Some("tool_result") {
+                    let content = &block["content"];
+                    let parts = content.as_array().into_iter().flatten().filter_map(|part| part["text"].as_str());
+                    let text = content.as_str().map(str::to_string).unwrap_or_else(|| parts.collect());
+                    reply.steps.push(format!("[The answer: {text}]"));
                 }
             }
             None
@@ -76,6 +121,10 @@ pub fn absorb(line: &str, reply: &mut Reply) -> Option<Result<(), String>> {
             // The running count from the stream is partial; the result has the whole turn's.
             if let Some(total) = event["usage"]["output_tokens"].as_u64() {
                 reply.output_tokens = total;
+            }
+            if event["subtype"].as_str() == Some("error_max_turns") {
+                reply.cut_short = true;
+                return Some(Ok(()));
             }
             if event["is_error"].as_bool().unwrap_or(false) || event["subtype"].as_str() != Some("success") {
                 let why = event["result"].as_str().or(event["subtype"].as_str()).unwrap_or("unknown error");
@@ -137,7 +186,12 @@ impl Session {
         command
             .args(["--input-format", "stream-json", "--mcp-config", &servers.to_string()])
             .arg("--allowedTools")
-            .arg(allowed.join(","));
+            .arg(allowed.join(","))
+            .args(["--max-turns", &MAX_STEPS.to_string()]);
+        Self::spawn(command)
+    }
+
+    pub(crate) fn spawn(mut command: tokio::process::Command) -> Result<Self, String> {
         let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -149,24 +203,28 @@ impl Session {
     }
 
     /// Sends one message and waits until the model has finished answering it, tool calls
-    /// included.
-    pub async fn turn(&mut self, text: &str) -> Result<Reply, String> {
+    /// included. `reply` is filled in as the answer arrives, so it holds what was done even if
+    /// the turn then fails. After a failure the session is of no more use: a late answer would
+    /// be taken for the answer to the next message.
+    pub async fn turn(&mut self, text: &str, reply: &mut Reply) -> Result<(), Failure> {
+        let died = |why: String| Failure { why, died: true };
         let message = json!({ "type": "user", "message": { "role": "user", "content": text } });
         self.stdin
             .write_all(format!("{message}\n").as_bytes())
             .await
-            .map_err(|error| format!("`claude` has gone: {error}"))?;
-        let mut reply = Reply::default();
+            .map_err(|error| died(format!("`claude` has gone: {error}")))?;
         let started = Instant::now();
         loop {
             let line = tokio::time::timeout(Duration::from_secs(300), self.lines.next_line())
                 .await
-                .map_err(|_| format!("no answer from `claude` after {} s", started.elapsed().as_secs()))?
-                .map_err(|e| e.to_string())?
-                .ok_or("`claude` ended")?;
-            if let Some(end) = absorb(&line, &mut reply) {
-                end?;
-                return Ok(reply);
+                .map_err(|_| Failure {
+                    why: format!("no answer from `claude` after {} s", started.elapsed().as_secs()),
+                    died: false,
+                })?
+                .map_err(|error| died(error.to_string()))?
+                .ok_or_else(|| died("`claude` ended".into()))?;
+            if let Some(end) = absorb(&line, reply) {
+                return end.map_err(|why| Failure { why, died: false });
             }
         }
     }
@@ -311,11 +369,16 @@ mod tests {
     fn a_reply_is_gathered_from_the_event_stream() {
         let mut reply = Reply::default();
         assert!(absorb(r#"{"type":"system","subtype":"init"}"#, &mut reply).is_none());
-        assert!(absorb(r#"{"type":"assistant","message":{"model":"m","usage":{"output_tokens":4},"content":[{"type":"text","text":"po"},{"type":"tool_use","name":"mcp__jane__say"}]}}"#, &mut reply).is_none());
-        assert!(absorb(r#"{"type":"assistant","message":{"usage":{"output_tokens":2},"content":[{"type":"text","text":"ng"}]}}"#, &mut reply).is_none());
+        assert!(absorb(r#"{"type":"assistant","message":{"model":"m","usage":{"input_tokens":3,"output_tokens":4},"content":[{"type":"text","text":"po"},{"type":"tool_use","name":"mcp__jane__say","input":{"text":"hi"}}]}}"#, &mut reply).is_none());
+        assert!(absorb(r#"{"type":"assistant","message":{"usage":{"input_tokens":2,"cache_read_input_tokens":10,"cache_creation_input_tokens":1,"output_tokens":2},"content":[{"type":"text","text":"ng"}]}}"#, &mut reply).is_none());
         assert_eq!(absorb(r#"{"type":"result","subtype":"success","is_error":false,"stop_reason":"end_turn","usage":{"output_tokens":9}}"#, &mut reply), Some(Ok(())));
         assert_eq!((reply.text.as_str(), reply.output_tokens, reply.tool_calls.len()), ("pong", 9, 1));
+        assert_eq!(reply.steps[1], "[You called `say` with {\"text\":\"hi\"}]");
+        assert_eq!(reply.context_tokens, 13);
         let failed = absorb(r#"{"type":"result","subtype":"error_during_execution","is_error":true,"result":"limit reached"}"#, &mut Reply::default());
         assert_eq!(failed, Some(Err("limit reached".to_string())));
+        let mut long = Reply::default();
+        assert_eq!(absorb(r#"{"type":"result","subtype":"error_max_turns","is_error":true}"#, &mut long), Some(Ok(())));
+        assert!(long.cut_short);
     }
 }

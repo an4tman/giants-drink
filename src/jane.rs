@@ -7,9 +7,8 @@ use std::{
 
 use anthropic::{
     types::beta::messages::{
-        BetaCacheControl, BetaContentBlock, BetaEffortLevel, BetaFallbacksParam, BetaMessageParam,
-        BetaOutputConfig, BetaStopReason, BetaTool, BetaToolResultBlockParam, BetaToolUseBlock,
-        MessageCreateParams,
+        BetaCacheControl, BetaEffortLevel, BetaFallbacksParam, BetaMessageParam, BetaOutputConfig, BetaTool,
+        BetaToolResultBlockParam, BetaToolUseBlock, MessageCreateParams,
     },
 };
 use schemars::JsonSchema;
@@ -17,12 +16,14 @@ use serde::Deserialize;
 use serde_json::json;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
+mod brain;
 mod design;
 mod model;
 mod scene;
 mod words;
 
 use crate::{AppEvent, record::Recorder, sprite::Mood};
+use brain::{Brain, End};
 use design::{Design, design};
 pub use design::try_design;
 use model::*;
@@ -173,6 +174,9 @@ async fn tool_output(ctx: &Ctx, name: &str, input: &serde_json::Value) -> Result
     fn parse<T: serde::de::DeserializeOwned>(input: &serde_json::Value) -> Result<T, String> {
         serde_json::from_value(input.clone()).map_err(|e| e.to_string())
     }
+    if ctx.handing_over.load(std::sync::atomic::Ordering::SeqCst) {
+        return Err("Your tools are off until the note is written.".into());
+    }
     let Ctx { backend, container, tx, record, .. } = ctx;
     let container = container.as_str();
     match name {
@@ -302,61 +306,8 @@ struct Ctx {
     record: Recorder,
     designs: UnboundedSender<Result<String, String>>,
     designing: std::sync::Arc<std::sync::atomic::AtomicBool>,
-}
-
-async fn turn(ctx: &Ctx, mut params: MessageCreateParams) -> anyhow::Result<MessageCreateParams> {
-    let Ctx { backend, record, .. } = ctx;
-    let Backend::Api(client) = backend else { anyhow::bail!("not the API backend") };
-    for _ in 0..8 {
-        let sent = Instant::now();
-        let mut reply = client.beta().messages().create(&params).await?;
-        let usage = &reply.usage;
-        record.event(
-            "reply",
-            json!({
-                "latency": (sent.elapsed().as_secs_f64() * 1000.0).round() / 1000.0,
-                "model": format!("{:?}", reply.model),
-                "input_tokens": usage.input_tokens,
-                "output_tokens": usage.output_tokens,
-                "cache_read_input_tokens": usage.cache_read_input_tokens,
-                "cache_creation_input_tokens": usage.cache_creation_input_tokens,
-                "stop_reason": reply.stop_reason.as_ref().map(|r| format!("{r:?}")),
-                "tool_calls": reply.tool_uses().map(|call| call.name.as_str()).collect::<Vec<_>>(),
-            }),
-        );
-        // If another model took over after a refusal, drop what the first one started.
-        if let Some(at) = reply.content.iter().rposition(|block| block.kind() == "fallback") {
-            let mut index = 0;
-            reply.content.retain(|block| {
-                let before = index < at;
-                index += 1;
-                !(before
-                    && matches!(block, BetaContentBlock::Thinking(_) | BetaContentBlock::ToolUse(_)))
-            });
-        }
-        reply
-            .content
-            .retain(|block| !matches!(block, BetaContentBlock::Text(text) if text.text.is_empty()));
-
-        match &reply.stop_reason {
-            Some(BetaStopReason::ToolUse) => {
-                let mut results = Vec::new();
-                for call in reply.tool_uses() {
-                    results.push(run_tool(ctx, call).await);
-                }
-                params = params.add_message(reply).add_message(BetaMessageParam::user(results));
-            }
-            Some(BetaStopReason::PauseTurn) => params = params.add_message(reply),
-            Some(BetaStopReason::EndTurn) => {
-                if !reply.content.is_empty() {
-                    params = params.add_message(reply);
-                }
-                return Ok(params);
-            }
-            other => anyhow::bail!("stopped: {other:?} {:?}", reply.stop_details),
-        }
-    }
-    anyhow::bail!("no end of turn after 8 replies")
+    /// Set while Jane writes a handover note: her tools are off, so that nothing shows.
+    handing_over: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 pub async fn run(
@@ -388,10 +339,11 @@ pub async fn run(
         record,
         designs,
         designing: Default::default(),
+        handing_over: Default::default(),
     };
     let mut brain = match &ctx.backend {
-        Backend::Api(_) => {
-            let mut params = MessageCreateParams::new(model, Vec::<BetaMessageParam>::new(), 4096)
+        Backend::Api(client) => {
+            let mut params = MessageCreateParams::new(model, Vec::<BetaMessageParam>::new(), 16000)
                 .system(system_prompt(scene.as_ref()))
                 .output_config(BetaOutputConfig::new().effort(BetaEffortLevel::Low))
                 .cache_control(BetaCacheControl::ephemeral())
@@ -402,7 +354,7 @@ pub async fn run(
                 .add_tool(BetaTool::for_type::<Say>("say").description(SAY))
                 .add_tool(BetaTool::for_type::<Suggest>("suggest").description(SUGGEST))
                 .add_tool(BetaTool::for_type::<Design>("design").description(DESIGN));
-            Brain::Api(Box::new(params))
+            Brain::api(client.clone(), params)
         }
         Backend::Local => {
             // `claude` reaches her tools through the bridge, which calls back here.
@@ -412,16 +364,11 @@ pub async fn run(
                 let ctx = tools.clone();
                 async move { run_named_tool(&ctx, &name, &input).await }
             }));
-            let names: Vec<&str> = tool_specs().iter().map(|tool| tool.name).collect();
-            match crate::local::Session::start(&system_prompt(scene.as_ref()), &model, "low", &socket, &names) {
-                Ok(session) => Brain::Local(Box::new(session)),
-                Err(error) => {
-                    log(&format!("local backend: {error}"));
-                    ctx.record.event("error", json!({ "message": format!("local backend: {error}") }));
-                    let _ = ctx.tx.send(AppEvent::JaneUnreachable(unreachable(&error)));
-                    return;
-                }
-            }
+            let system = system_prompt(scene.as_ref());
+            Brain::local(move || {
+                let names: Vec<&str> = tool_specs().iter().map(|tool| tool.name).collect();
+                crate::local::Session::start(&system, &model, "low", &socket, &names)
+            })
         }
     };
     let (tx, record) = (&ctx.tx, &ctx.record);
@@ -459,8 +406,11 @@ pub async fn run(
         };
         let _ = tx.send(AppEvent::JaneThinking(true));
         match brain.think(&ctx, text).await {
-            Ok(()) => {}
-            // A failed turn is dropped whole, so the history stays valid for the next one.
+            Ok(End::Done) => {}
+            Ok(End::CutShort(why)) => {
+                log(&format!("turn cut short: {why}"));
+                record.event("cut_short", json!({ "why": why }));
+            }
             Err(error) => {
                 log(&format!("turn failed: {error:#}"));
                 record.event("error", json!({ "message": format!("turn failed: {error:#}") }));
@@ -472,42 +422,10 @@ pub async fn run(
             }
         }
         let _ = tx.send(AppEvent::JaneThinking(false));
-    }
-}
-
-/// The conversation with the model, kept in whichever form the backend needs.
-enum Brain {
-    /// The whole history, sent again each turn.
-    Api(Box<MessageCreateParams>),
-    /// A running `claude` process that keeps the history itself.
-    Local(Box<crate::local::Session>),
-}
-
-impl Brain {
-    /// One turn: Jane is told `text` and acts on it through her tools.
-    async fn think(&mut self, ctx: &Ctx, text: String) -> anyhow::Result<()> {
-        match self {
-            Brain::Api(params) => {
-                // A failed turn is dropped whole, so the history stays valid for the next one.
-                let attempt = (**params).clone().add_message(BetaMessageParam::user(text));
-                **params = turn(ctx, attempt).await?;
-            }
-            Brain::Local(session) => {
-                let sent = Instant::now();
-                let reply = session.turn(&text).await.map_err(anyhow::Error::msg)?;
-                ctx.record.event(
-                    "reply",
-                    json!({
-                        "latency": (sent.elapsed().as_secs_f64() * 1000.0).round() / 1000.0,
-                        "model": reply.model,
-                        "output_tokens": reply.output_tokens,
-                        "stop_reason": reply.stop_reason,
-                        "tool_calls": reply.tool_calls,
-                    }),
-                );
-            }
+        // What the player does meanwhile waits in the channel, as during a turn.
+        if brain.full() {
+            brain.hand_over(&ctx).await;
         }
-        Ok(())
     }
 }
 

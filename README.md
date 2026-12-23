@@ -69,6 +69,9 @@ cargo run
 - `GIANTS_DRINK_STALL_SHORT` / `GIANTS_DRINK_STALL_LONG` (seconds, default 25 / 60) set when
   an idle player wakes Jane: the short wait after a failed command or with a half-typed line,
   the long one otherwise.
+- `GIANTS_DRINK_HANDOVER_TOKENS` (default 120000) is the size at which Jane's conversation is handed
+  over: she writes a note to herself and carries on in a new conversation that starts from it, so a
+  session can run for as long as the player likes. The note is in the recording (`handover`).
 - Every run is recorded to `~/.local/share/giants-drink/runs/<YYYYMMDD-HHMMSS>/` (under
   `$XDG_DATA_HOME` if set; `GIANTS_DRINK_RUNS` picks another folder, `GIANTS_DRINK_NO_RECORD=1`
   turns it off): `meta.json` (model, prompt variant and full prompt, commit, terminal size,
@@ -91,6 +94,7 @@ cargo run
 | `src/gallery.rs` | The gallery, and the screen dumps used for snapshots |
 | `tools/cells_to_png.py` | Renders a screen dump to a PNG, half-blocks drawn exactly |
 | `src/jane.rs` | Jane's loop: screen in, `world_exec` / `say` tool calls out |
+| `src/jane/brain.rs` | Her conversation with the model: turns, what is kept when one fails, and the handover |
 | `src/ghost.rs` | Jane's suggestions: ghost text and a Tab chip on the empty command line |
 | `src/digest.rs` | Prompt marks and the per-command input digest Jane reads |
 | `src/record.rs` | The run recording: header, asciicast and event log, written off the UI thread |
