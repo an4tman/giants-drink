@@ -426,7 +426,7 @@ def report(labels):
     row("minutes", n("minutes")); row("commands", n("commands"), "{:.0f}")
     row("wait for the first prompt, s", n("start_wait"), "{:.0f}")
     for title, key, judged in (("challenges started", "started", "begun"), ("  solved", "solved", "finished")):
-        rows.append((title, [marks(group) + spread([guess(key, judged)(s) for s in group]) for group in found.values()]))
+        rows.append((title, [(marks(group) + spread([guess(key, judged)(s) for s in group])).replace("~-", "-") for group in found.values()]))
     for key in ("helped", "dropped"):
         rows.append(("  " + {"helped": "solved with help"}.get(key, key), [spread([s["n"][key] if s["n"]["marked"] else None for s in group]) for group in found.values()]))
     row("suggestions shown", n("shown")); row("  taken with Tab", n("accepted")); row("  typed out by hand", n("by_hand"))
@@ -471,10 +471,25 @@ def for_judging(session):
         if len(text) < 24000: break
     return text
 
+def places(text):
+    """The transcript's moments, for finding what a judge quotes: (time, words) of each."""
+    return [(m.group(1), flat(m.group(2))) for m in re.finditer(r"^\[(\d+:\d\d)\] (.*(?:\n(?!\[\d+:).*)*)", text, re.M)]
+
+def flat(text):
+    return re.sub(r"[\W_]+", " ", text).strip().lower()
+
+def place(quote, moments, hers=False):
+    """The time of the moment a quote is from, or None: a quote that is not in the transcript is
+    marked, so that nobody builds on it. Judges leave out the start of a line and its time.
+    `hers` looks only at what Jane said, where the player may have typed the same."""
+    m = re.match(r"\s*(?:\[(\d+:\d\d)\])?\s*(?:JANE(?: SUGGESTS| \([^)]*\))?:|\$)?\s*(.*)", str(quote), re.S)
+    time, said = m.group(1), flat(m.group(2))
+    where = [t for t, words in moments if said and f" {said} " in f" {words} " and (words.startswith("jane") or not (hers or "JANE" in str(quote)))]
+    return (time if time in where else where[0]) if where else None
+
 def judge(labels, reps):
     everyone = [s for group in sessions(labels).values() for s in group if s["n"]["commands"]]
     system = open(f"{HERE}/prompts/playjudge.txt").read()
-    flat = lambda text: re.sub(r"[\W_]+", " ", text).strip().lower()
     jobs = []
     for rep in range(reps):
         # A few to a sheet, labels mixed, so that scores are given in comparison; and in another
@@ -490,10 +505,12 @@ def judge(labels, reps):
     fresh = {}
     with ThreadPoolExecutor(4) as pool:
         for s, said in (pair for sheet in pool.map(one, jobs) for pair in sheet):
-            text = flat(for_judging(s))
-            # A quote that is not in the transcript is marked, so that nobody builds on it.
-            check = lambda quote: quote if flat(str(quote)) in text else f"(not in the transcript) {quote}"
-            said["given_away"] = [check(q) for q in said.get("given_away") or []]
+            moments = places(for_judging(s))
+            def check(quote, hers=False):
+                time = place(quote, moments, hers)
+                return f"[{time}] " + re.sub(r"^\s*\[\d+:\d\d\]\s*", "", str(quote)) if time else f"(not in the transcript) {quote}"
+            # One place counts once, though a suggestion and its comment may both be quoted.
+            said["given_away"] = list({q.split("]")[0]: q for q in (check(q, True) for q in said.get("given_away") or [])}.values())
             said["gave"] = sum(not q.startswith("(not in") for q in said["given_away"])
             for key in ("best", "worst"): said[key] = check(said.get(key, ""))
             fresh.setdefault(s["id"], (s, []))[1].append(said)
@@ -506,7 +523,12 @@ def judge(labels, reps):
         print(f"\n{s['id']}: " + ", ".join(f"{k} {verdict(s, k):.1f}" for k in ("build", "find", "help", "keep"))
               + f", challenges begun ~{verdict(s, 'begun'):.1f}, finished ~{verdict(s, 'finished'):.1f}")
         for said in s["verdicts"]: print(f"  {said.get('why', '')}\n    best:  {said['best']}\n    worst: {said['worst']}")
-        for quote in sorted({q for said in s["verdicts"] for q in said["given_away"]}): print(f"    given away: {quote}")
+        # How many of the judges named each place says how sure it is.
+        named = {}
+        for said in s["verdicts"]:
+            for quote in said["given_away"]: named.setdefault(quote.split("]")[0], []).append(quote)
+        for key in sorted(named, key=lambda k: [int(n) for n in re.findall(r"\d+", k)] if k[0] == "[" else [10**6]):
+            print(f"    given away ({len(named[key])} of {len(s['verdicts'])}): {max(named[key], key=len)}")
     report(labels)
 
 def show(name, public):

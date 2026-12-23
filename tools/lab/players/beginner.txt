@@ -1,5 +1,5 @@
 typing: 180-480
-slips: 0.02 0.3
+slips: 0.02 0.2
 pause: 3-14
 long: 0.14 28-85
 

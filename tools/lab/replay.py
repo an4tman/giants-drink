@@ -109,6 +109,8 @@ def spoken(text, exit_code):
         if re.search(r"[|<>$`;*/\\=]|(^| )-", words) or not re.search(r"[a-z]", words, re.I): return None
         count = len(words.split())
         if not (words.endswith("?") or (count >= 3 and first in TALK) or (exit_code == 127 and (first in TALK or count >= 4))): return None
+    # `who was ostler?` runs, and says nothing.
+    elif re.fullmatch(r"[A-Za-z', ]+\?", text) and len(text.split()) >= 3 and text.lower().split()[0] in QUESTION: words = text
     else: return None
     if not re.search(r"[A-Za-z]", words): return None
     asked = "?" in words or re.split(r"[ ,]", words.lower())[0] in QUESTION
