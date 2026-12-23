@@ -39,11 +39,15 @@ pub enum Trigger {
     Enter,
     /// A command ended some time after its Enter, or was typed ahead while another ran.
     Finished,
-    /// The player has sat at the prompt with no keys and no output.
+    /// The player has pressed no key for a while.
     Stall {
         idle_secs: u64,
         /// What is typed on the line, if anything (empty when it is unknown).
         partial: Option<String>,
+        /// A program is running, and they are in front of it.
+        running: bool,
+        /// Their last challenge has ended and no other has started since.
+        between: bool,
     },
 }
 
@@ -281,7 +285,7 @@ async fn tool_output(ctx: &Ctx, name: &str, input: &serde_json::Value) -> Result
             }
             log(&format!("  suggest ({:?}): {command}", input.reason));
             let (reply, answer) = tokio::sync::oneshot::channel();
-            let event = AppEvent::Suggest { command, comment: input.comment, mood: input.mood, reply };
+            let event = AppEvent::Suggest { command, comment: input.comment, mood: input.mood, teaching: input.reason == Reason::Teaching, reply };
             if tx.send(event).is_err() {
                 return Err("The game is closing.".into());
             }
@@ -313,6 +317,7 @@ async fn tool_output(ctx: &Ctx, name: &str, input: &serde_json::Value) -> Result
             log(&format!("  progress: {} {}", input.name, input.outcome.name()));
             let mut ledger = ctx.ledger.lock().unwrap();
             ledger.mark(&input)?;
+            let _ = tx.send(AppEvent::BetweenChallenges(input.outcome.finished()));
             record.event("challenge", json!({ "action": input.outcome.name(), "name": input.name, "how": input.how }));
             Ok(ledger.state(ctx.designing.load(std::sync::atomic::Ordering::SeqCst)))
         }
@@ -379,14 +384,21 @@ pub fn describe(observation: &Observation) -> String {
         }
         Trigger::Enter => format!("[the player pressed Enter{note}]"),
         Trigger::Finished => format!("[a command has finished{note}]"),
-        Trigger::Stall { idle_secs, partial } => {
-            let line = match partial.as_deref() {
-                None => "an empty line".to_string(),
-                Some("") => "something typed but not run".to_string(),
-                Some(text) => format!("`{text}` typed but not run"),
+        Trigger::Stall { idle_secs, partial, running, between } => {
+            let place = match partial.as_deref() {
+                _ if *running => format!("in front of a running program{note}"),
+                None => "at the prompt with an empty line".to_string(),
+                Some("") => "at the prompt with something typed but not run".to_string(),
+                Some(text) => format!("at the prompt with `{text}` typed but not run"),
+            };
+            // Without this she takes every silence for thought.
+            let between = if *between {
+                " Their last challenge is over and you have started no other, so they are not thinking about one: they may be waiting for you, or think that this was all."
+            } else {
+                ""
             };
             format!(
-                "[quiet for {idle_secs} s: no keys, no output, the player at the prompt with {line}. They have not asked for anything. {} of their last 5 commands failed]",
+                "[quiet for {idle_secs} s: no keys, the player {place}. They have not asked for anything.{between} {} of their last 5 commands failed]",
                 observation.failures
             )
         }
@@ -644,7 +656,7 @@ mod tests {
             failures: 0,
             suggestion: None,
         };
-        let stall = Trigger::Stall { idle_secs: 120, partial: None };
+        let stall = Trigger::Stall { idle_secs: 120, partial: None, running: false, between: false };
         let mut newer = look(stall.clone());
         newer.absorb(look(Trigger::Enter));
         assert_eq!(newer.trigger, Trigger::Enter);

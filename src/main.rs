@@ -7,6 +7,7 @@ mod jane;
 mod keys;
 mod loading;
 mod local;
+mod pace;
 mod record;
 mod select;
 mod shell;
@@ -42,6 +43,8 @@ pub enum AppEvent {
     JaneThinking(bool),
     /// A call to the model failed; one plain line to show the player.
     JaneUnreachable(String),
+    /// A challenge has ended with no other started since (true), or one has started (false).
+    BetweenChallenges(bool),
     /// Jane has handed a design to the slower model (true) or has it back (false).
     JaneDeep(bool),
     /// Jane offers a command as ghost text; `reply` gets the tool result.
@@ -49,6 +52,8 @@ pub enum AppEvent {
         command: String,
         comment: String,
         mood: sprite::Mood,
+        /// Shown because the player is new to the command line.
+        teaching: bool,
         reply: tokio::sync::oneshot::Sender<String>,
     },
 }
@@ -508,6 +513,7 @@ async fn run(
             command: "ls -a".into(),
             comment: "`ls -a` lists the hidden files too. Tab to take it.".into(),
             mood: sprite::Mood::Smug,
+            teaching: false,
             reply,
         });
     }
@@ -522,15 +528,20 @@ async fn run(
     // The look she is waiting for was brought on by a command ending and not by a key.
     let mut by_itself = false;
 
-    // Jane is also woken when the player sits idle at a prompt: soon if most of what they have
-    // tried lately failed, since a beginner left alone with that gives up. Anyone else is
-    // probably thinking, and is left to it for longer than such pauses usually last (up to a
-    // minute and a half in the recorded runs). Once per idle stretch; any key re-arms it.
-    let stall_short = env_seconds("GIANTS_DRINK_STALL_SHORT", 25.0);
-    let stall_long = env_seconds("GIANTS_DRINK_STALL_LONG", 120.0);
+    // Jane is also woken when the player sits idle, at a prompt or in front of a running
+    // program: how soon is in `pace.rs`. Any key starts the count again.
+    let patience = pace::Patience {
+        short: env_seconds("GIANTS_DRINK_STALL_SHORT", 25.0),
+        long: env_seconds("GIANTS_DRINK_STALL_LONG", 120.0),
+    };
     let mut last_input = Instant::now();
     let mut last_output = Instant::now();
-    let mut stall_fired = false;
+    let mut last_said = Instant::now();
+    let mut last_look = Instant::now();
+    let mut quiet_looks = 0;
+    // What Jane's side of the game knows of the player, for how long to leave them.
+    let mut between = false;
+    let mut taught = false;
 
     // Jane's suggestion on the command line, and news of the last one for her next look.
     let mut suggestion: Option<ghost::Ghost> = None;
@@ -558,7 +569,7 @@ async fn run(
                         continue;
                     }
                     last_input = Instant::now();
-                    stall_fired = false;
+                    quiet_looks = 0;
                     // A suggestion on the line: Tab takes it; any other key sends it away.
                     if let Some(offer) = suggestion.take() {
                         if offer.visible && key.code == KeyCode::Tab && key.modifiers.is_empty() {
@@ -683,7 +694,7 @@ async fn run(
                         suggestion_news = Some(format!("`{}` was dismissed: they pasted something instead.", offer.command));
                     }
                     last_input = Instant::now();
-                    stall_fired = false;
+                    quiet_looks = 0;
                     tracker.on_paste(Instant::now());
                     if parser.screen().bracketed_paste() {
                         shell.write(format!("\x1b[200~{text}\x1b[201~").as_bytes());
@@ -735,8 +746,14 @@ async fn run(
                     let quick = started.elapsed() < Duration::from_secs(3);
                     return Ok(End::ShellExited(quick.then(|| parser.screen().contents())));
                 }
-                AppEvent::JaneSay { text, mood } => avatar.say(&text, mood, area),
-                AppEvent::Suggest { command, comment, mood, reply } => {
+                AppEvent::JaneSay { text, mood } => {
+                    last_said = Instant::now();
+                    avatar.say(&text, mood, area);
+                }
+                AppEvent::BetweenChallenges(now) => between = now,
+                AppEvent::Suggest { command, comment, mood, teaching, reply } => {
+                    last_said = Instant::now();
+                    taught |= teaching;
                     let line = Prompt::new(&parser, &tracker, awaiting_quiet.is_none());
                     let visible = line.ready() && line.empty();
                     let mut result = if visible {
@@ -794,24 +811,29 @@ async fn run(
                         observe(&observe_tx, record, parser.screen(), &mut tracker, jane::Trigger::Enter, news);
                     }
                 }
-                if !stall_fired && awaiting_quiet.is_none() {
+                if awaiting_quiet.is_none() {
                     let line = Prompt::new(&parser, &tracker, true);
-                    if line.ready() {
-                        let idle = last_input.elapsed().min(last_output.elapsed());
-                        let partial = line.partial();
-                        let failing = tracker.recent_failures() >= jane::REPEATED_FAILURES;
-                        // Nothing run yet is not a puzzle being thought over: they may be lost.
-                        let threshold = match (failing, tracker.any_commands()) {
-                            (true, _) => stall_short,
-                            (false, false) => stall_long / 2,
-                            (false, true) => stall_long,
+                    // In front of a running program its output is no sign of the player.
+                    let running = !line.ready();
+                    let quiet_since = if running { last_input } else { last_input.max(last_output) };
+                    let now = pace::Situation {
+                        failing: tracker.recent_failures() >= jane::REPEATED_FAILURES,
+                        begun: tracker.any_commands(),
+                        between,
+                        taught,
+                    };
+                    let since = pace::latest(&[quiet_since, last_said, last_look]);
+                    if patience.next(now, quiet_looks).is_some_and(|wait| since.elapsed() >= wait) {
+                        quiet_looks += 1;
+                        last_look = Instant::now();
+                        let trigger = jane::Trigger::Stall {
+                            idle_secs: quiet_since.elapsed().as_secs(),
+                            partial: if running { None } else { line.partial() },
+                            running,
+                            between,
                         };
-                        if idle >= threshold {
-                            stall_fired = true;
-                            let trigger = jane::Trigger::Stall { idle_secs: idle.as_secs(), partial };
-                            let news = suggestion_report(&mut suggestion_news, suggestion.as_ref());
-                            observe(&observe_tx, record, parser.screen(), &mut tracker, trigger, news);
-                        }
+                        let news = suggestion_report(&mut suggestion_news, suggestion.as_ref());
+                        observe(&observe_tx, record, parser.screen(), &mut tracker, trigger, news);
                     }
                 }
                 parser.screen_mut().set_scrollback(back);

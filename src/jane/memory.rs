@@ -36,7 +36,7 @@ impl Outcome {
         }
     }
 
-    fn finished(self) -> bool {
+    pub(super) fn finished(self) -> bool {
         matches!(self, Outcome::Solved | Outcome::Helped)
     }
 }
