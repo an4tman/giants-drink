@@ -1,0 +1,6 @@
+typing: 80-200
+slips: 0.01 0.15
+pause: 2-9
+long: 0.10 28-80
+
+A writer who picked up some shell on an old laptop and can move around, read files and use a manual page. More interested in who is behind a thing than in how it works. Talks to programs, out of habit and to see whether they answer, and says so when bored, puzzled or pleased. Goes along with a story if there is one, and asks questions rather than trying ten commands.

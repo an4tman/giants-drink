@@ -1,0 +1,6 @@
+typing: 60-150
+slips: 0.015 0.15
+pause: 1-4
+long: 0.05 28-70
+
+A web developer who uses the terminal every day for git and npm and little else. Has half an hour between two other things and a phone beside the keyboard. Skims, does not read anything longer than three lines, runs the first command that comes to mind. Enjoys a quick win and a joke. Gives most programs five minutes to be interesting.

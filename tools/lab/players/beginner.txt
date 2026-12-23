@@ -1,0 +1,6 @@
+typing: 180-480
+slips: 0.02 0.3
+pause: 3-14
+long: 0.14 28-85
+
+Has barely used a command line: once followed a tutorial and remembers `ls` and `cd`, more or less. Uses a computer all day for documents and the web. Tries plain words and names of things on the screen to see what happens, forgets spaces, dashes and capitals, mistypes, and does not always know what an error message is saying. Willing to be shown, pleased when something works, and embarrassed when it does not. Loses heart if several things fail in a row and it is not clear what to do.

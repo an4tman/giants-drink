@@ -39,6 +39,12 @@ cargo run
   has already used on this player (`tricks.log`). `tools/lab/lab.py` is the rig these prompts were
   compared with: it writes scenes from several candidate prompts and has blind judges score them
   and group the ones that are alike.
+- `tools/lab/play.py` measures play itself: a small model with a persona (`tools/lab/players/`) sits at
+  the real game in a private tmux, sees only the screen, types, dawdles, and leaves when bored.
+  `play.py run --bin target/release/giants-drink --persona engineer,beginner --runs 2 --label NAME`
+  plays sessions (more builds or `--env` settings under more labels); `report NAME,OTHER` puts their
+  numbers side by side, `judge NAME,OTHER` has blind judges read and score the transcripts, and
+  `show SESSION` prints one, also of a real run folder. It uses the `claude` tool, never the paid API.
 - `giants-drink try scene|ahead|lines` prints what the models write (a scene with its candidates, or
   the loading lines) without starting a game; `try design PLAYER STATE` does the same for a design.
 - `cargo run -- loading` previews the loading screen without a model call (`b` marks the scene as

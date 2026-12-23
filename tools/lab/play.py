@@ -1,0 +1,539 @@
+#!/usr/bin/env python3
+"""Whole sessions of the real game, played by a model, and a report on how they went.
+
+lab.py judges what the prompts write; this measures play. The player is a small model that is
+shown what a person would see (the screen, what they have done, how long they have been stuck)
+and answers with what they type. It may get bored and leave.
+
+  play.py run --bin PATH --persona X[,Y] --runs N --label NAME [--env K=V ...]
+              [--visits K] [--minutes M] [--commands C] [--jobs J] [--size COLSxROWS]
+      N sessions per persona (players/X.txt). --visits plays K in a row that share a runs folder,
+      so that Jane meets a returning player. A label is one build with one set of --env.
+  play.py report LABEL[,LABEL]    numbers from the recordings, side by side
+  play.py judge LABEL[,LABEL] [--reps R]    blind judges read and score the transcripts
+  play.py show SESSION [--public]   one session as text: LABEL/engineer-01, or any run folder
+
+report and judge also take a run folder in place of a label. Results: out/play/LABEL/.
+Everything runs on the local claude tool (your Claude sign-in), never on the paid API. Ctrl-C
+stops all sessions and removes their containers and tmux servers; kill -9 cannot.
+"""
+import argparse, glob, hashlib, json, os, random, re, shutil, signal, statistics, subprocess, sys, tempfile, threading, time
+from concurrent.futures import ThreadPoolExecutor
+
+import replay
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+OUT = f"{HERE}/out/play"
+MODEL = "claude-sonnet-5-5"
+STOP = threading.Event()  # Set by Ctrl-C and the like: every session winds down.
+
+class Stopped(Exception): pass
+
+def rest(seconds):
+    if STOP.wait(max(0, seconds)): raise Stopped
+
+def environment(extra=()):
+    env = dict(os.environ)
+    # With a key in the environment, `claude` itself would bill the API.
+    for name in [n for n in env if n.startswith(("ANTHROPIC_", "GIANTS_DRINK_"))]: del env[name]
+    env.update(pair.split("=", 1) for pair in extra)
+    env["PATH"] = os.path.expanduser("~/.local/bin") + ":" + env.get("PATH", "")
+    env["GIANTS_DRINK_BACKEND"] = "claude"  # Last, so that --env cannot turn it into the paid one.
+    return env
+
+def ask(system, text, effort="low", timeout=120):
+    """One question to the model. Raises RuntimeError when there is no answer to be had."""
+    run = subprocess.Popen(
+        ["claude", "-p", "--output-format", "json", "--system-prompt", system, "--model", MODEL, "--effort", effort,
+         "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence"],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=environment(), cwd=tempfile.gettempdir())
+    began, given = time.time(), text
+    try:
+        while True:
+            try: out, _ = run.communicate(given, timeout=0.5); break
+            except subprocess.TimeoutExpired: given = None
+            if STOP.is_set(): raise Stopped
+            if time.time() - began > timeout: raise RuntimeError("the model took too long")
+    finally:
+        if run.poll() is None: run.kill(); run.wait()
+    try: answer = json.loads(out)
+    except ValueError: raise RuntimeError("no answer from claude: " + out[:200])
+    # Some versions print every message of the exchange, the result last.
+    if isinstance(answer, list): answer = next((m for m in reversed(answer) if m.get("type") == "result"), {"is_error": True})
+    if answer.get("is_error"): raise RuntimeError(str(answer.get("result"))[:200])
+    return answer.get("result") or ""
+
+def ask_json(system, text, **how):
+    for attempt in range(3):
+        try:
+            answer = ask(system, text, **how)
+            return json.loads(answer[answer.find("{"):answer.rfind("}") + 1])
+        except ValueError: problem = "an answer that is not JSON: " + answer[:200]
+        except RuntimeError as error: problem = str(error); rest(5 * (attempt + 1))
+    raise RuntimeError(problem)
+
+# ---- The screen as a person sees it ---------------------------------------------------------
+
+BLOCKS = re.compile(r"[\u2580-\u259f]")
+KEYS = {"enter": "Enter", "return": "Enter", "tab": "Tab", "escape": "Escape", "esc": "Escape", "backspace": "BSpace", "delete": "DC",
+        "space": "Space", "up": "Up", "down": "Down", "left": "Left", "right": "Right", "home": "Home", "end": "End",
+        "pageup": "PPage", "pagedown": "NPage"}
+NEIGHBOURS = {c: row[max(0, k - 1):k] + row[k + 1:k + 2] for row in ("qwertyuiop", "asdfghjkl", "zxcvbnm", "1234567890") for k, c in enumerate(row)}
+
+def readable(raw):
+    """The captured screen as text. Two things only colour shows are put into words: Jane's
+    suggestion is faint text that is not typed yet, and the picture is a face, not characters."""
+    rows, pixels = [], 0
+    for row in raw.split("\n"):
+        text, faint, italic, grey = "", False, False, False
+        for part in re.split(r"(\x1b\[[\d;]*m)", row):
+            if part.startswith("\x1b["):
+                codes = part[2:-1].split(";")
+                if codes in ([""], ["0"]): italic = grey = False
+                if "3" in codes[:1]: italic = True
+                if "23" in codes: italic = False
+                if codes[-3:] == ["38", "5", "244"]: grey = True
+                elif "39" in codes or "38" in codes: grey = False
+            elif part:
+                if (italic and grey) != faint:
+                    faint = not faint
+                    text += "[faint: " if faint else "]"
+                text += part
+        # The picture can pass in front of the faint text; that does not make it two.
+        rows.append(re.sub(r"\]([\u2580-\u259f]*)\[faint: ", r"\1", text + ("]" if faint else "")))
+    for k, row in enumerate(rows):
+        # The bubble keeps its edges (▎ … ▌), so her words stand apart from the shell's.
+        bubble = re.search(r"\u258e(.*?)\s*\u258c", row)
+        pixels += len(BLOCKS.findall(row[:bubble.start()] if bubble else row))
+        if bubble: row = row[:bubble.start()] + "\0" + bubble.group(1) + "\1" + row[bubble.end():]
+        rows[k] = BLOCKS.sub(" ", row).replace("\0", "| ").replace("\1", " |").rstrip()
+    text = re.sub(r"\n{3,}", "\n\n", "\n".join(rows)).strip("\n")
+    said = any(re.search(r"\| .+ \|$", row) for row in rows)
+    note = ""
+    if pixels > 30: note = "On the right, drawn in glowing pixels: a small face" + (", with a speech bubble." if said else ".")
+    elif pixels: note = "In a corner of the screen: a small flickering light."
+    return text, note
+
+def words(text):
+    return set(re.findall(r"[^\s|\u2580-\u259f]+", text))
+
+# ---- One session ------------------------------------------------------------------------------
+
+def persona(name):
+    head, text = open(f"{HERE}/players/{name}.txt", encoding="utf-8").read().split("\n\n", 1)
+    hands = {}
+    for line in head.splitlines():
+        key, value = line.split(":", 1)
+        hands[key] = [[float(n) for n in part.split("-")] for part in value.split()]
+    return hands, text.strip()
+
+class Session:
+    """The game in a tmux server of its own, and the player at its keyboard."""
+    def __init__(self, folder, binary, name, visit, options):
+        self.folder, self.binary, self.name, self.visit, self.options = folder, binary, name, visit, options
+        self.runs = os.path.join(os.path.dirname(folder), "runs")
+        self.hands, self.person = persona(name)
+        self.socket = f"gd-play-{os.getpid()}-{os.path.basename(os.path.dirname(folder))}-{visit}-{random.randrange(16**6):06x}"
+        self.pid, self.run, self.zero = None, None, None
+        self.steps, self.stuck_since, self.typed = [], None, 0
+        self.last_key = time.time()
+        os.makedirs(folder); os.makedirs(self.runs, exist_ok=True)
+
+    def tmux(self, *args, **more):
+        return subprocess.run(["tmux", "-L", self.socket, *args], capture_output=True, text=True, **more)
+
+    def screen(self):
+        return readable(self.tmux("capture-pane", "-p", "-e").stdout)
+
+    def over(self):
+        """Has the game ended by itself?"""
+        return self.tmux("display-message", "-p", "#{pane_dead}").stdout.strip() != "0"
+
+    def open(self):
+        # The next run's scene is written in the background. When there is no next visit that is
+        # a long model call for nothing, and it is skipped by filling both places in the queue
+        # with folders, which the game counts but cannot read.
+        if self.visit == self.options.visits and not glob.glob(self.runs + "/scenes/*.json"):
+            for k in (1, 2): os.makedirs(f"{self.runs}/scenes/none-{k}.json", exist_ok=True)
+        config = os.path.join(self.folder, "tmux.conf")
+        # remain-on-exit keeps the last words of a game that fails to start.
+        with open(config, "w") as file:
+            file.write("set -g status off\nset -g remain-on-exit on\nset -s escape-time 0\nset -g default-terminal tmux-256color\n")
+        before = set(os.listdir(self.runs))
+        env = environment(self.options.env) | {"GIANTS_DRINK_RUNS": self.runs}
+        cols, rows = self.options.size.split("x")
+        began = self.tmux("-f", config, "new-session", "-d", "-x", cols, "-y", rows, "-c", self.folder, self.binary, env=env)
+        if began.returncode: raise RuntimeError("tmux: " + began.stderr.strip())
+        self.pid = int(self.tmux("display-message", "-p", "#{pane_pid}").stdout)
+        while True:
+            rest(1)
+            new = [d for d in set(os.listdir(self.runs)) - before if os.path.exists(f"{self.runs}/{d}/events.jsonl")]
+            if new:
+                self.run = f"{self.runs}/{new[0]}"
+                # The recording's clock starts as meta.json is written.
+                self.zero = os.stat(self.run + "/meta.json").st_mtime
+                if any(e["type"] == "prompt_status" for e in replay.read_events(self.run)): return
+            if self.over(): raise RuntimeError("the game ended at once: " + self.tmux("capture-pane", "-p").stdout.strip()[-300:])
+            if time.time() - self.last_key > 300: raise RuntimeError("no prompt after 5 minutes")
+
+    def close(self):
+        """Leaves nothing behind, whatever state the session is in."""
+        if self.pid:
+            self.tmux("send-keys", "F12")
+            for _ in range(40):
+                if self.over(): break
+                time.sleep(0.25)
+        socket = self.tmux("display-message", "-p", "#{socket_path}").stdout.strip()
+        self.tmux("kill-server")
+        if self.socket in socket and os.path.exists(socket): os.unlink(socket)  # tmux leaves it.
+        if self.pid:
+            # The game removes its own containers; these are for when it could not.
+            for name in (f"giants-drink-{self.pid}", f"giants-drink-scratch-{self.pid}"):
+                subprocess.run(["docker", "rm", "-f", name], capture_output=True)
+
+    # -- Hands
+
+    def press(self, key):
+        """One key, by its tmux name, or one character."""
+        # tmux takes a lone `;` for the end of its own command.
+        self.tmux("send-keys", *(["-l", "--", "\\;" if key == ";" else key] if len(key) == 1 else [key]))
+        self.last_key = time.time()
+
+    def act(self, move):
+        """Types what the player decided on. Returns what was done, as the player would tell it."""
+        did = []
+        text = move.get("type")
+        low, high = self.hands["typing"][0]
+        if isinstance(text, str) and text:
+            (slip,), (unseen,) = self.hands["slips"]
+            for c in text:
+                # A model does not mistype, and people do: now and then the finger lands on the
+                # key beside. Mostly they see it and go back. Jane reads such corrections too.
+                near = NEIGHBOURS.get(c.lower())
+                if near and random.random() < slip:
+                    self.press(random.choice(near))
+                    rest(random.uniform(low, high) / 1000)
+                    if random.random() < unseen: continue
+                    rest(random.uniform(2, 5) * high / 1000)
+                    self.press("BSpace")
+                    rest(random.uniform(low, high) / 1000)
+                self.press("Enter" if c == "\n" else "Tab" if c == "\t" else c)
+                rest(random.uniform(low, high) / 1000)
+            did.append(f"typed `{text}`")
+        keys = move.get("keys") or []
+        for key in [keys] if isinstance(keys, str) else keys:
+            key = str(key)
+            control = re.fullmatch(r"(?:ctrl|control|c)[-+ ]?([a-z\\])|\^([a-z\\])", key, re.I) if len(key) > 1 else None
+            name = "C-" + (control.group(1) or control.group(2)).lower() if control else key if len(key) == 1 else KEYS.get(re.sub(r"[ _-]", "", key.lower()))
+            if not name: did.append(f"(no such key: {key})"); continue
+            rest(random.uniform(2, 5) * high / 1000)
+            self.press(name)
+            did.append(key)
+        self.typed += bool(text) and "Enter" in did
+        return " ".join(did) if did else "did nothing"
+
+    # -- Eyes and patience
+
+    def watch(self, seconds, seen):
+        """Sits still for so long, or until there are new words on the screen."""
+        until = time.time() + seconds
+        while time.time() < until:
+            rest(min(0.5, max(0.05, until - time.time())))
+            if words(self.screen()[0]) - seen: return True
+            if self.over(): return True
+        return False
+
+    def steady(self):
+        """Waits until the screen has stopped changing: output still coming, or Jane's words,
+        which appear letter by letter. Returns the words on it."""
+        last = None
+        for _ in range(20):
+            now = words(self.screen()[0])
+            if now == last: break
+            last = now
+            rest(0.5)
+        return now
+
+    def settle(self):
+        """Waits for output to stop, then takes as long as reading what is new would."""
+        seen = words("" if not self.steps else self.steps[-1]["screen"])
+        rest(0.5)
+        now = self.steady()
+        low, high = self.hands["pause"][0]
+        self.watch(min(12, len(now - seen) / 5) + random.uniform(low, high), now)
+        # Now and then a person looks away or thinks for a good while, more so when stuck. Jane
+        # is woken by that (GIANTS_DRINK_STALL_SHORT, _LONG), and what she does ends it.
+        chance, (low, high) = self.hands["long"][0][0], self.hands["long"][1]
+        if self.steps and random.random() < chance * (3 if self.stuck_since else 1):
+            self.watch(random.uniform(low, high), words(self.screen()[0]))
+
+    def decide(self, begun, memory):
+        """Asks the player for a move. If the screen says something new while they were making up
+        their mind (it is usually Jane), they look again, once."""
+        for look in range(2):
+            self.steady()
+            screen, picture = self.screen()
+            now = time.time()
+            lines = [f"They have been at it for {max(1, round((now - begun) / 60))} min."]
+            if self.stuck_since: lines[0] += f" They have felt stuck for {max(1, round((now - self.stuck_since) / 60))} min."
+            if now - self.last_key > 20: lines[0] += f" They last pressed a key {round(now - self.last_key)} s ago."
+            if memory: lines.append("They have played it before. What they remember:\n" + memory)
+            if self.steps:
+                lines.append("What they did so far and what they thought, oldest first:\n" + "\n".join(
+                    f"- {replay.clock(s['at'] - begun)} {s['did']} ({s['thought']})" for s in self.steps[-15:]))
+            lines.append(f"Their screen now:\n-----\n{screen}\n-----" + (f"\n{picture}" if picture else ""))
+            move = ask_json(open(f"{HERE}/prompts/player.txt").read().replace("{PERSON}", self.person), "\n\n".join(lines))
+            if self.over() or not words(self.screen()[0]) - words(screen): break
+        return screen, move, look, round(time.time() - now, 1)
+
+    def play(self, memory):
+        """Plays until the player leaves or a limit is reached. Returns how and why it ended."""
+        begun, options = time.time(), self.options
+        log = open(f"{self.folder}/player.jsonl", "w", encoding="utf-8")
+        while True:
+            if self.over(): return "left (closed the shell)", self.steps[-1]["thought"] if self.steps else ""
+            if time.time() - begun > options.minutes * 60: return "limit", f"{options.minutes:g} minutes"
+            if self.typed >= options.commands: return "limit", f"{options.commands} commands"
+            self.settle()
+            if self.over(): continue
+            screen, move, looks, took = self.decide(begun, memory)
+            if self.over(): continue
+            stuck = bool(move.get("stuck"))
+            self.stuck_since = (self.stuck_since or time.time()) if stuck else None
+            interest = move.get("interest")
+            step = {"t": round(time.time() - self.zero, 1), "at": time.time(), "thought": str(move.get("thought", "")), "stuck": stuck,
+                    "interest": min(5, max(1, round(interest))) if isinstance(interest, (int, float)) else None,
+                    "screen": screen, "move": move, "looked_again": looks, "took": took, "did": ""}
+            self.steps.append(step)
+            try:
+                if "quit" in move: step["did"] = "closed the program"; return "left", str(move["quit"])
+                if move.get("wait") and not move.get("type") and not move.get("keys"):
+                    seconds = min(120, max(1, float(move["wait"])))
+                    step["did"] = f"waited {seconds:g} s"
+                    self.watch(seconds, words(screen))
+                else: step["did"] = self.act(move)
+            finally:
+                log.write(json.dumps(step, ensure_ascii=False) + "\n"); log.flush()
+
+    def go(self, memory=""):
+        began, how, why = time.time(), "failed", ""
+        try:
+            self.open()
+            how, why = self.play(memory)
+        except Stopped: how = "interrupted"
+        except Exception as error: why = f"{type(error).__name__}: {error}"
+        finally: self.close()
+        result = {"persona": self.name, "visit": self.visit, "run": os.path.relpath(self.run, self.folder) if self.run else None,
+                  "end": how, "why": why, "began": round(began), "steps": len(self.steps)}
+        with open(f"{self.folder}/session.json", "w") as file: json.dump(result, file, indent=1, ensure_ascii=False)
+        return result
+
+def play_label(options):
+    names = options.persona.split(",")
+    for name in names: persona(name)  # A misspelt name is told now, not after the first session.
+    os.makedirs(f"{OUT}/{options.label}", exist_ok=True)
+    # A label stands for one build. It is copied, so that a rebuild during the runs changes nothing.
+    built = hashlib.sha256(open(options.bin, "rb").read()).hexdigest()[:16]
+    what = {"sha256": built, "env": sorted(options.env), "size": options.size}
+    about, binary = f"{OUT}/{options.label}/label.json", f"{OUT}/{options.label}/giants-drink"
+    if os.path.exists(about):
+        was = json.load(open(about))
+        if {k: was.get(k) for k in what} != what: sys.exit(f"{options.label} was played with another build, --env or --size ({about}). Pick another label.")
+    else:
+        shutil.copy2(options.bin, binary)
+        with open(about, "w") as file: json.dump(what | {"bin": os.path.abspath(options.bin)}, file, indent=1)
+    jobs = []
+    for name in names:
+        taken = [int(d.rsplit("-", 1)[1]) for d in glob.glob(f"{OUT}/{options.label}/{name}-[0-9]*")]
+        for k in range(options.runs):
+            folder = f"{OUT}/{options.label}/{name}-{max(taken, default=0) + k + 1:02d}"
+            os.makedirs(folder)
+            jobs.append((name, folder))
+    for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP): signal.signal(number, lambda *_: STOP.set())
+
+    def one(job):
+        (name, folder), k = job
+        # Not all at once: each start is several model calls and a container.
+        STOP.wait(4 * (k % options.jobs))
+        memory = ""
+        for visit in range(1, options.visits + 1):
+            if STOP.is_set(): return
+            session = Session(f"{folder}/v{visit}", binary, name, visit, options)
+            print(f"{os.path.relpath(session.folder, OUT)}: started (tmux -L {session.socket} attach -r)", flush=True)
+            end = session.go(memory)
+            print(f"{os.path.relpath(session.folder, OUT)}: {end['end']}: {end['why']}", flush=True)
+            if end["end"] in ("failed", "interrupted"): return
+            memory = "\n".join(f"- {s['did']} ({s['thought']})" for s in session.steps[-6:]) + f"\n- They stopped: {end['why']}"
+    with ThreadPoolExecutor(options.jobs) as pool: list(pool.map(one, [(job, k) for k, job in enumerate(jobs)]))
+
+# ---- Reading sessions back --------------------------------------------------------------------
+
+def load(folder, label=None):
+    """A session as {id, label, end, why, steps, play, n}, from a session's folder or a bare run folder."""
+    folder = os.path.abspath(folder)
+    session = {"id": os.path.relpath(folder, OUT) if folder.startswith(OUT + "/") else os.path.basename(folder),
+               "end": "", "why": "", "steps": [], "persona": "", "visit": 1}
+    run = folder
+    if os.path.exists(f"{folder}/session.json"):
+        session |= json.load(open(f"{folder}/session.json"))
+        if not session["run"]: return session | {"label": label, "play": None}
+        run = f"{folder}/{session['run']}"
+        if os.path.exists(f"{folder}/player.jsonl"):
+            session["steps"] = [json.loads(line) for line in open(f"{folder}/player.jsonl", encoding="utf-8")]
+    play = replay.replay(run)
+    if not session["end"]: session["end"] = play["end_reason"] or "the recording stops"
+    verdicts = f"{OUT}/judged/{session['id'].replace('/', '_')}.json"
+    session["verdicts"] = json.load(open(verdicts)) if os.path.exists(verdicts) else []
+    return session | {"label": label or session["id"], "play": play, "n": replay.numbers(play)}
+
+def sessions(labels):
+    """All sessions of the labels, those that did not get to be played left out but told."""
+    found = {}
+    for label in labels.split(","):
+        if os.path.exists(f"{label}/events.jsonl"): found[os.path.basename(os.path.abspath(label))] = [load(label)]; continue
+        folders = sorted(os.path.dirname(f) for f in glob.glob(f"{OUT}/{label}/*/v*/session.json"))
+        if not folders: sys.exit(f"no finished sessions under {OUT}/{label}")
+        rows = [load(folder, label) for folder in folders]
+        for row in rows:
+            if row["end"] in ("failed", "interrupted") or not row["play"]: print(f"left out: {row['id']} {row['end']}: {row['why']}")
+        found[label] = [row for row in rows if row["end"] not in ("failed", "interrupted") and row["play"]]
+    return found
+
+def mean(values): return sum(values) / len(values) if values else None
+
+def spread(values, form="{:.1f}"):
+    """The average, and the lowest and highest when there is more than one."""
+    values = [v for v in values if v is not None]
+    if not values: return "-"
+    if len(values) == 1: return form.format(values[0])
+    return f"{form.format(mean(values))} [{form.format(min(values))}..{form.format(max(values))}]"
+
+def verdict(session, key):
+    return mean([v[key] for v in session["verdicts"] if isinstance(v.get(key), (int, float))])
+
+def report(labels):
+    found = sessions(labels)
+    rows, n = [], lambda key: lambda s: s["n"][key]
+    def row(title, value, form="{:.1f}"): rows.append((title, [spread([value(s) for s in group], form) for group in found.values()]))
+    def total(title, value): rows.append((title, [value([s["n"] for s in group]) for group in found.values()]))
+    ratio = lambda a, b: a / b if b else None
+    interest = lambda s: [step["interest"] for step in s["steps"] if step.get("interest")]
+    third = lambda s, k: mean(interest(s)[len(interest(s)) * k // 3:len(interest(s)) * (k + 1) // 3])
+    # What an older build does not mark, the judge estimates; "~" says so.
+    guess = lambda key, judged: lambda s: s["n"][key] if s["n"]["marked"] else verdict(s, judged)
+    marks = lambda group: "" if all(s["n"]["marked"] for s in group) else "~"
+
+    row("minutes", n("minutes")); row("commands", n("commands"), "{:.0f}")
+    row("wait for the first prompt, s", n("start_wait"), "{:.0f}")
+    for title, key, judged in (("challenges started", "started", "begun"), ("  solved", "solved", "finished")):
+        rows.append((title, [marks(group) + spread([guess(key, judged)(s) for s in group]) for group in found.values()]))
+    for key in ("helped", "dropped"):
+        rows.append(("  " + {"helped": "solved with help"}.get(key, key), [spread([s["n"][key] if s["n"]["marked"] else None for s in group]) for group in found.values()]))
+    row("suggestions shown", n("shown")); row("  taken with Tab", n("accepted")); row("  typed out by hand", n("by_hand"))
+    row("Jane spoke, times per command", lambda s: ratio(s["n"]["says"], s["n"]["commands"]), "{:.2f}")
+    total("  after: Enter / stall / design", lambda ns: " / ".join(str(sum(x["says_by"][k] for x in ns)) for k in ("enter", "stall", "design")))
+    total("  stalls, and those she spoke at", lambda ns: f"{sum(x['stalls'] for x in ns)}, {sum(x['stalls_spoken'] for x in ns)}")
+    waits = lambda ns: [w for x in ns for w in x["waits"]]
+    total("Enter to her first word, s: median", lambda ns: f"{statistics.median(waits(ns)):.1f} (longest {max(waits(ns)):.0f}, n {len(waits(ns))})" if waits(ns) else "-")
+    total("spoken to: lines, of them questions", lambda ns: f"{sum(x['said'] + x['asked'] for x in ns)}, {sum(x['asked'] for x in ns)}")
+    total("  answered in that turn", lambda ns: f"{sum(x['answered'] for x in ns)} of {sum(x['heard'] for x in ns)}")
+    total("errors / notices to the player", lambda ns: f"{sum(x['errors'] for x in ns)} / {sum(x['notices'] for x in ns)}")
+    total("designs / handovers / remembered", lambda ns: " / ".join(str(sum(x[k] for x in ns)) for k in ("designs", "handovers", "remembered")))
+    row("interest (1-5), whole session", lambda s: mean(interest(s)))
+    for k, title in enumerate(("  first third", "  middle third", "  last third")): row(title, lambda s, k=k: third(s, k))
+    row("stuck, share of moves", lambda s: ratio(sum(step["stuck"] for step in s["steps"]), len(s["steps"])), "{:.0%}")
+    rows.append(("left by choice", [f"{sum(s['end'].startswith('left') for s in group)} of {len(group)}" for group in found.values()]))
+    for key in ("build", "find", "help", "keep"): row(f"judge: {key}", lambda s: verdict(s, key))
+    row("judge: answers given away", lambda s: verdict(s, "gave"))
+
+    width = max(26, *(len(cell) + 2 for _, cells in rows for cell in cells))
+    print(f"\n{'':36}" + "".join(f"{f'{label} ({len(group)})':<{width}}" for label, group in found.items()))
+    for title, cells in rows: print(f"{title:36}" + "".join(f"{cell:<{width}}" for cell in cells).rstrip())
+    print("average [lowest..highest] over the sessions; ~ the judge's estimate, as this build marks no challenges (- not judged)\n")
+    for group in found.values():
+        for s in group:
+            x = s["n"]
+            told = "/".join(str(x[k]) for k in ("started", "solved", "helped", "dropped")) if x["marked"] else \
+                "~" + "/".join("?" if verdict(s, k) is None else f"{verdict(s, k):.1f}" for k in ("begun", "finished"))
+            print(f"{s['id']}: {x['minutes']:.1f} min, {x['commands']} cmd, challenges {told}, suggestions {x['accepted']}/{x['shown']}, "
+                  f"spoke {x['says']}, interest {''.join(str(i) for i in interest(s)) or '-'}, {s['end']}" + (f": {s['why']}" if s["why"] else ""))
+            for line in x["unanswered"]: print(f"    no answer to: {line}")
+            for line in x["trouble"]: print(f"    trouble: {line}")
+            for line in sorted(set(x["reasons"])): print(f"    suggested because: {line}")
+
+# ---- The judge --------------------------------------------------------------------------------
+
+def for_judging(session):
+    """The transcript a judge reads: nothing private and nothing that names the build, cut to a
+    size that leaves the judge attentive. Longer sessions lose output, not events."""
+    for lines in (9, 6, 4, 2):
+        text = replay.transcript(session["play"], lines=lines, width=140, private=False)
+        if len(text) < 24000: break
+    return text
+
+def judge(labels, reps):
+    everyone = [s for group in sessions(labels).values() for s in group if s["n"]["commands"]]
+    system = open(f"{HERE}/prompts/playjudge.txt").read()
+    flat = lambda text: re.sub(r"[\W_]+", " ", text).strip().lower()
+    jobs = []
+    for rep in range(reps):
+        # A few to a sheet, labels mixed, so that scores are given in comparison; and in another
+        # order each time, so that no session always comes first.
+        order = everyone[:]; random.shuffle(order)
+        jobs += [order[k:k + 3] for k in range(0, len(order), 3)]
+    def one(sheet):
+        ids = {f"P{k + 1}": s for k, s in enumerate(sheet)}
+        body = "\n\n".join(f"## {i}\n{for_judging(s)}\n[the recording ends here]" for i, s in ids.items())
+        try: given = ask_json(system, body, effort="medium", timeout=400).get("sessions", {})
+        except RuntimeError as error: print("judge error:", error); return []
+        return [(s, given[i]) for i, s in ids.items() if isinstance(given.get(i), dict)]
+    fresh = {}
+    with ThreadPoolExecutor(4) as pool:
+        for s, said in (pair for sheet in pool.map(one, jobs) for pair in sheet):
+            text = flat(for_judging(s))
+            # A quote that is not in the transcript is marked, so that nobody builds on it.
+            check = lambda quote: quote if flat(str(quote)) in text else f"(not in the transcript) {quote}"
+            said["given_away"] = [check(q) for q in said.get("given_away") or []]
+            said["gave"] = sum(not q.startswith("(not in") for q in said["given_away"])
+            for key in ("best", "worst"): said[key] = check(said.get(key, ""))
+            fresh.setdefault(s["id"], (s, []))[1].append(said)
+    os.makedirs(f"{OUT}/judged", exist_ok=True)
+    for name, (s, said) in fresh.items():
+        s["verdicts"] = said
+        with open(f"{OUT}/judged/{name.replace('/', '_')}.json", "w") as file: json.dump(said, file, indent=1, ensure_ascii=False)
+    for s in everyone:
+        if s["id"] not in fresh: print(f"\n{s['id']}: not judged"); continue
+        print(f"\n{s['id']}: " + ", ".join(f"{k} {verdict(s, k):.1f}" for k in ("build", "find", "help", "keep"))
+              + f", challenges begun ~{verdict(s, 'begun'):.1f}, finished ~{verdict(s, 'finished'):.1f}")
+        for said in s["verdicts"]: print(f"  {said.get('why', '')}\n    best:  {said['best']}\n    worst: {said['worst']}")
+        for quote in sorted({q for said in s["verdicts"] for q in said["given_away"]}): print(f"    given away: {quote}")
+    report(labels)
+
+def show(name, public):
+    folder = next((f for f in (name, f"{OUT}/{name}", f"{OUT}/{name}/v1") if os.path.exists(f"{f}/events.jsonl") or os.path.exists(f"{f}/session.json")), None)
+    if not folder: sys.exit(f"no such session: {name}")
+    s = load(folder)
+    if not s["play"]: sys.exit(f"{s['id']} was not played: {s['end']}: {s['why']}")
+    print(for_judging(s) if public else replay.transcript(s["play"], steps=s["steps"]))
+    if not public and s["why"]: print(f"The player {s['end']}: {s['why']}")
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest="command", required=True)
+    p = commands.add_parser("run")
+    p.add_argument("--bin", required=True); p.add_argument("--label", required=True)
+    p.add_argument("--persona", default="engineer,beginner"); p.add_argument("--runs", type=int, default=1)
+    p.add_argument("--visits", type=int, default=1); p.add_argument("--env", action="append", default=[], metavar="K=V")
+    p.add_argument("--minutes", type=float, default=15); p.add_argument("--commands", type=int, default=60)
+    p.add_argument("--jobs", type=int, default=4); p.add_argument("--size", default="120x36")
+    for name in ("report", "judge"): commands.add_parser(name).add_argument("labels")
+    commands.choices["judge"].add_argument("--reps", type=int, default=2)
+    p = commands.add_parser("show"); p.add_argument("session"); p.add_argument("--public", action="store_true", help="as a judge sees it")
+    options = parser.parse_args()
+    if options.command == "run":
+        if not re.fullmatch(r"[\w.-]+", options.label) or options.label == "judged": sys.exit("a label is letters, digits, - and _")
+        if any("=" not in pair for pair in options.env): sys.exit("--env takes K=V")
+        play_label(options)
+    elif options.command == "report": report(options.labels)
+    elif options.command == "judge": judge(options.labels, options.reps)
+    else: show(options.session, options.public)

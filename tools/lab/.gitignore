@@ -2,3 +2,4 @@ out/
 words.txt
 things.txt
 *.log
+__pycache__/
