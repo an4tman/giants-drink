@@ -4,7 +4,7 @@ use std::io::{Read, Write};
 
 use anyhow::{Context, Result};
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
-use tokio::sync::mpsc::UnboundedSender;
+use tokio::sync::mpsc::Sender;
 
 use crate::AppEvent;
 
@@ -20,7 +20,7 @@ fn size(rows: u16, cols: u16) -> PtySize {
 }
 
 impl Shell {
-    pub fn spawn(rows: u16, cols: u16, image: &str, hostname: &str, wait: bool, tx: UnboundedSender<AppEvent>) -> Result<Self> {
+    pub fn spawn(rows: u16, cols: u16, image: &str, hostname: &str, wait: bool, tx: Sender<AppEvent>) -> Result<Self> {
         let container = format!("giants-drink-{}", std::process::id());
         let pair = native_pty_system().openpty(size(rows, cols)).context("open pty")?;
 
@@ -57,13 +57,13 @@ impl Shell {
                 match reader.read(&mut buf) {
                     Ok(0) | Err(_) => break,
                     Ok(n) => {
-                        if tx.send(AppEvent::ShellOutput(buf[..n].to_vec())).is_err() {
+                        if tx.blocking_send(AppEvent::ShellOutput(buf[..n].to_vec())).is_err() {
                             return;
                         }
                     }
                 }
             }
-            let _ = tx.send(AppEvent::ShellExited);
+            let _ = tx.blocking_send(AppEvent::ShellExited);
         });
 
         Ok(Self { master: pair.master, writer, child, container })

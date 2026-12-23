@@ -432,6 +432,9 @@ async fn run(
     let mut area = Rect::new(0, 0, size.width, size.height);
 
     let (app_tx, mut app_rx) = mpsc::unbounded_channel();
+    // The shell's output waits in a short queue. When it is full the shell waits too, as it would
+    // at a slow terminal: with no limit, `yes` got far ahead of the screen and Ctrl-C seemed dead.
+    let (shell_tx, mut shell_rx) = mpsc::channel(16);
     let mut parser = vt100::Parser::new_with_callbacks(
         nonzero(area.height),
         nonzero(area.width),
@@ -467,9 +470,9 @@ async fn run(
     }
     let mut shell = match &scene {
         Some(written) => {
-            shell::Shell::spawn(area.height, area.width, &blank, &written.hostname, true, app_tx.clone())?
+            shell::Shell::spawn(area.height, area.width, &blank, &written.hostname, true, shell_tx)?
         }
-        None => shell::Shell::spawn(area.height, area.width, image, "outpost", false, app_tx.clone())?,
+        None => shell::Shell::spawn(area.height, area.width, image, "outpost", false, shell_tx)?,
     };
     if let Some(written) = scene.as_mut() {
         let container = shell.container.clone();
@@ -690,7 +693,13 @@ async fn run(
                 }
                 _ => {}
             },
-            Some(event) = app_rx.recv() => match event {
+            Some(event) = async {
+                tokio::select! {
+                    Some(event) = app_rx.recv() => Some(event),
+                    Some(event) = shell_rx.recv() => Some(event),
+                    else => None,
+                }
+            } => match event {
                 AppEvent::ShellOutput(bytes) => {
                     // New output moves the text; a finished selection would mark the wrong cells.
                     selection = selection.filter(|chosen| chosen.dragging);

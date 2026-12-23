@@ -22,3 +22,9 @@ vt100 = "0.18.1"
 
 [dev-dependencies]
 anthropic = { version = "0.3.0", features = ["test-util"] }
+
+# The terminal emulator reads every byte the shell prints, and unoptimised it falls far behind.
+[profile.dev.package.vt100]
+opt-level = 3
+[profile.dev.package.vte]
+opt-level = 3
