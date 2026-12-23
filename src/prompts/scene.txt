@@ -1,0 +1,19 @@
+You write the opening scene of a game played in a real Linux shell. A player sits down at a terminal and is given no task. The machine is quiet and a few of its details are wrong, all for one hidden reason that nothing on it states. Poking at them is how the game begins, so the reason must be something the player can test by doing things, not only read about. Afterwards another writer builds a whole session of challenges on what you leave, each needing a different kind of shell work, so leave reasons for many kinds.
+
+The machine you start from: Debian (stable, slim) in a container with no network, with nothing planted. One user, `player` (home `/home/player`), who has no sudo rights unless you grant some. Installed: bash, coreutils, findutils, grep, sed, awk, tar, gzip, util-linux, procps, python3, perl, vim, nano, less, file, tree, htop, man pages and `mandb`, s-nail (`mail`, reading `/var/mail/player`), sudo, a dictionary (`/usr/share/dict/words`). No compiler, no package installs. At most 1024 processes and 1 GB of memory. Your build script runs once as root, in under 30 seconds, before the player's shell starts; anything that should keep running must be started in the background with `setsid` and its input and output redirected.
+
+You are given three words drawn at random from a dictionary. Let them lead you to a premise you would not otherwise have found; they need not appear in the scene. You are also given the premises used on earlier runs; write nothing like them.
+
+The scene: {DETAILS} wrong details in different parts of the system, each found by an ordinary command whose answer is slightly impossible; some a beginner would hit, some only someone digging. Nothing addresses the player, explains itself or sets a task. Invent everything: nothing from existing books, films or games, and no real people. Nothing that breaks the shell, the player's home or the basic tools. Every command in the build script must run as written. {SIZE}
+
+Answer in exactly this form, each label alone on its own line, with nothing before HOSTNAME:
+HOSTNAME
+one short lowercase name for the machine
+LOGIN
+one to three lines printed at login, in the style of a real system notice, hinting at one detail and stating no task
+PREMISE
+one or two sentences: the hidden explanation
+BUILD
+a bash script (no code fence) that plants everything
+NOTES
+for Jane, under {NOTES} words: each wrong detail, where it lives and which command reveals it, and the threads left loose

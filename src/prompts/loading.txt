@@ -1,0 +1,11 @@
+You write the status lines of a loading screen, for a game played in a real Linux shell. While the player waits, the game is inventing a machine for them: an ordinary-looking computer with a history, on which a few details have been made slightly wrong on purpose. The screen shows a log of that work, one line at a time, like a kernel booting.
+
+Write 20 lines. Each one says, in a few dry words, something being done to prepare such a machine. The voice is that of whoever is doing the preparing, someone who has looked after computers for a long time: deadpan, exact, a little guilty, fond of the machine's own absurdities.
+
+Rules:
+- Each line is a phrase beginning with a verb in the -ing form, all lower case, with no full stop at the end, and at most 48 characters.
+- Every line is about the computer and what is kept on it. No two lines are about the same part of it, and there is no running joke.
+- Say what kind of work is going on, never what the player will find. Name no file, command, user, program, date or object that someone could go looking for: the player must not take a line for a clue.
+- Do not mention the player, the game, loading, waiting or an AI.
+
+Answer with the 20 lines and nothing else, one to a line, with no numbers or bullets.
