@@ -1,7 +1,29 @@
 # Giant's Drink: goal, requirements and draft roadmap
 
-Status: draft, written 2026-12-19 after the first spike. The goal and requirements come from
-the design conversation. The roadmap order is a proposal and has not been agreed.
+Status: written 2026-12-19 after the first spike; the direction was revised 2026-12-23 after a
+review of every recorded run (see "Direction" below, which wins where the two disagree).
+
+## Direction (agreed 2026-12-23)
+
+The replays showed a strong start and little after it: ten challenges were designed across
+seven runs and only one run shows any being finished. What was agreed:
+
+1. **Play is indefinite.** There is no ending and no win screen. Challenges group into
+   chapters: some open a question about the machine, some deepen it, and every few there is a
+   turn, where what the player does changes the machine for good and opens something larger.
+2. **Jane is patient.** Silence is not a request for help. Time alone never unlocks an answer;
+   asking does, and so does failing at the same thing again and again. Newcomers being taught
+   are the exception.
+3. **Jane remembers the player** from one run to the next, in one page the player can read,
+   edit or delete.
+4. **Jane does not forget by accident.** A turn that fails keeps what it did, and a long
+   session is carried over to a fresh conversation by a note she writes herself.
+5. **Prompts are short and do not lead.** No example puzzles, no topic lists. Jane's own prompt
+   follows the scene writer's and the designer's.
+6. **Changes are judged by play.** A simulated player plays whole sessions of the real game;
+   what counts is challenges finished, answers given away, and when and why the player leaves.
+
+On hold as good enough: the avatar, the loading screen, text selection, scene originality.
 
 ## Goal
 
@@ -236,8 +258,8 @@ tells her to read the first commands as evidence of confident or tentative play.
 
 ## Open decisions
 
-- Does a session end, or is the machine persistent between plays?
-- Is there a win condition, or does the game only deepen?
+- Does the machine itself persist between plays? Today each run gets a new one, and only what
+  Jane knows of the player carries over.
 - How much may Jane deceive the player (faked output, files that lie)?
 - Content limits when the player is a child.
 - Who pays for inference if this is ever distributed?
