@@ -8,7 +8,7 @@ and answers with what they type. It may get bored and leave.
   play.py run --bin PATH --persona X[,Y] --runs N --label NAME [--env K=V ...]
               [--visits K] [--minutes M] [--commands C] [--jobs J] [--size COLSxROWS]
               [--scene FILE.json] [--page FILE] [--player MODEL --limit DOLLARS]
-      N sessions per persona (players/X.txt). --visits plays K in a row that share a runs folder,
+      N sessions per persona (players/X.txt, or lives/X.txt: people with a life, for fun runs). --visits plays K in a row that share a runs folder,
       so that the player comes back to the machine they left.
       --scene starts the first visit on that scene (`giant.py seed` makes one), --page gives her
       that page about the player. A label is one build with one set of --env.
@@ -141,12 +141,19 @@ def persona(name):
         hands[key] = [[float(n) for n in part.split("-")] for part in value.split()]
     return hands, text.strip()
 
+def who(name):
+    """The hands and the person: one of players/, or a fuller one of lives/, which borrows the hands of a short one."""
+    path = f"{HERE}/lives/{name}.txt"
+    if not os.path.exists(path): return persona(name)
+    head, text = open(path, encoding="utf-8").read().split("\n\n", 1)
+    return persona(head.split(":")[1].strip())[0], text.strip()
+
 class Session:
     """The game in a tmux server of its own, and the player at its keyboard."""
     def __init__(self, folder, binary, name, visit, options):
         self.folder, self.binary, self.name, self.visit, self.options = folder, binary, name, visit, options
         self.runs = os.path.join(os.path.dirname(folder), "runs")
-        self.hands, self.person = persona(name)
+        self.hands, self.person = who(name)
         self.socket = f"gd-play-{os.getpid()}-{os.path.basename(os.path.dirname(folder))}-{visit}-{random.randrange(16**6):06x}"
         self.pid, self.run, self.zero = None, None, None
         self.steps, self.stuck_since, self.typed = [], None, 0
@@ -355,7 +362,27 @@ class Session:
         result = {"persona": self.name, "player": self.options.player, "visit": self.visit, "run": os.path.relpath(self.run, self.folder) if self.run else None,
                   "end": how, "why": why, "began": round(began), "steps": len(self.steps)}
         with open(f"{self.folder}/session.json", "w") as file: json.dump(result, file, indent=1, ensure_ascii=False)
+        if how not in ("failed", "interrupted") and self.steps:
+            try: self.review()
+            except (RuntimeError, openrouter.OverLimit, Stopped) as error: print(f"{os.path.relpath(self.folder, OUT)}: no review: {error}", flush=True)
         return result
+
+    def review(self):
+        """What the player, looking back, says of it. A quote that is not from the session is asked for again, once."""
+        played = replay.replay(self.run)
+        text = "\n".join(line for _, _, line in replay.seen(played, steps=self.steps))
+        moments = places("\n".join(line for _, _, line in replay.seen(played)))
+        system, ask_for = open(f"{HERE}/prompts/review.txt").read().replace("{PERSON}", self.person), text
+        for attempt in range(2):
+            said = ask_json(system, ask_for, effort="medium", timeout=300, model=self.options.player)
+            wrong = []
+            for key in ("liked", "wished_away"):
+                part = said[key] = said.get(key) if isinstance(said.get(key), dict) else {}
+                part["at"] = place(part.get("quote") or "", moments)
+                if part.get("quote") and not part["at"]: wrong.append(part["quote"])
+            if not wrong: break
+            ask_for = text + "\n\nThese lines are not on the screen above; copy others, exactly:\n" + "\n".join(wrong)
+        with open(f"{self.folder}/review.json", "w") as file: json.dump(said, file, indent=1, ensure_ascii=False)
 
 def money(options):
     """Sets the limit for a player that costs money, and says what this can come to."""
@@ -363,13 +390,13 @@ def money(options):
     if options.limit is None: sys.exit(f"{options.player} costs money: give the most this may spend, as --limit DOLLARS")
     if not openrouter.have_key(): sys.exit(f"{options.player} needs an OpenRouter key in {openrouter.KEY}")
     openrouter.PURSE = openrouter.Purse(options.limit)
-    try: move = openrouter.most(options.player, "x" * 9000, 4000)
+    try: move = openrouter.most(options.player, "x" * 9000)
     except (RuntimeError, OSError) as error: sys.exit(str(error))
     print(f"{options.player} plays: at most ${options.limit:.2f}, where it stops; a move at most about ${move:.4f}", flush=True)
 
 def play_label(options):
     names = options.persona.split(",")
-    for name in names: persona(name)  # A misspelt name is told now, not after the first session.
+    for name in names: who(name)  # A misspelt name is told now, not after the first session.
     os.makedirs(f"{OUT}/{options.label}", exist_ok=True)
     # A label stands for one build. It is copied, so that a rebuild during the runs changes nothing.
     built = hashlib.sha256(open(options.bin, "rb").read()).hexdigest()[:16]
@@ -423,6 +450,7 @@ def load(folder, label=None):
         run = f"{folder}/{session['run']}"
         if os.path.exists(f"{folder}/player.jsonl"):
             session["steps"] = [json.loads(line) for line in open(f"{folder}/player.jsonl", encoding="utf-8")]
+    if os.path.exists(f"{folder}/review.json"): session["review"] = json.load(open(f"{folder}/review.json"))
     play = replay.replay(run)
     if not session["end"]: session["end"] = play["end_reason"] or "the recording stops"
     verdicts = f"{OUT}/judged/{session['id'].replace('/', '_')}.json"
@@ -486,6 +514,8 @@ def report(labels):
     for k, title in enumerate(("  first third", "  middle third", "  last third")): row(title, lambda s, k=k: third(s, k))
     row("stuck, share of moves", lambda s: ratio(sum(step["stuck"] for step in s["steps"]), len(s["steps"])), "{:.0%}")
     rows.append(("left by choice", [f"{sum(s['end'].startswith('left') for s in group)} of {len(group)}" for group in found.values()]))
+    reviews = lambda group: [s["review"] for s in group if s.get("review")]
+    rows.append(("would open it again tomorrow", [f"{sum(r.get('again') is True for r in reviews(group))} of {len(reviews(group))}" if reviews(group) else "-" for group in found.values()]))
     for key in ("build", "find", "help", "keep"): row(f"judge: {key}", lambda s: verdict(s, key))
     row("judge: answers given away", lambda s: verdict(s, "gave"))
 
@@ -500,11 +530,18 @@ def report(labels):
                 "~" + "/".join("?" if verdict(s, k) is None else f"{verdict(s, k):.1f}" for k in ("begun", "finished"))
             print(f"{s['id']}: {x['minutes']:.1f} min, {x['commands']} cmd, challenges {told}, suggestions {x['accepted']}/{x['shown']}, "
                   f"spoke {x['says']}, interest {''.join(str(i) for i in interest(s)) or '-'}, {s['end']}" + (f": {s['why']}" if s["why"] else ""))
+            if s.get("review"): print(review_text(s["review"]))
             for line in x["unanswered"]: print(f"    no answer to: {line}")
             for line in x["trouble"]: print(f"    trouble: {line}")
             for line in sorted(set(x["reasons"])): print(f"    suggested because: {line}")
 
 # ---- The judge --------------------------------------------------------------------------------
+
+def review_text(review):
+    """A player's review, for reading."""
+    quote = lambda part: "nothing" if not part.get("quote") else (f"[{part['at']}] " if part.get("at") else "(not in the session) ") + f"{part['quote']}\n              {part.get('why', '')}"
+    return (f"  To a friend: {review.get('friend', '')}\n  Liked most: {quote(review['liked'])}\n  Wished away: {quote(review['wished_away'])}\n"
+            f"  Again tomorrow: {'yes' if review.get('again') is True else 'no'}. {review.get('why', '')}")
 
 def for_judging(session):
     """The transcript a judge reads: nothing private and nothing that names the build, cut to a
@@ -581,6 +618,7 @@ def show(name, public):
     if not s["play"]: sys.exit(f"{s['id']} was not played: {s['end']}: {s['why']}")
     print(for_judging(s) if public else replay.transcript(s["play"], steps=s["steps"]))
     if not public and s["why"]: print(f"The player {s['end']}: {s['why']}")
+    if not public and s.get("review"): print(review_text(s["review"]))
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)

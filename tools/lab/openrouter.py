@@ -9,6 +9,8 @@ KEY = os.path.expanduser("~/.config/giants-drink/openrouter.key")
 URL = "https://openrouter.ai/api/v1"
 LOG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "out/play/spent.jsonl")
 
+ANSWER = 6000  # The most tokens an answer may take, thinking included.
+
 class OverLimit(Exception):
     """Not a RuntimeError: asking again does not help."""
 
@@ -41,7 +43,7 @@ def price(model, size=0):
     # Some charge more than the plain price for a prompt that they put in their cache.
     return max(float(given["prompt"]), float(given.get("input_cache_write", 0))), float(given["completion"])
 
-def most(model, text, answer):
+def most(model, text, answer=ANSWER):
     """What a call can cost at most: no token is shorter than a byte."""
     size = len(text.encode()) + 200
     into, out = price(model, size)
@@ -74,7 +76,7 @@ class Purse:
 
 PURSE = None  # Set by a program that was given a limit.
 
-def ask(system, text, model, effort="low", timeout=120, answer=4000):
+def ask(system, text, model, effort="low", timeout=120, answer=ANSWER):
     """One question. Raises RuntimeError when there is no answer to be had, OverLimit when it may not be asked."""
     if PURSE is None: raise OverLimit(f"{model} costs money and no limit was given")
     try: key = open(KEY).read().strip()
