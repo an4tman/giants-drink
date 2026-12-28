@@ -58,6 +58,9 @@ SECRETS = {
     "a credential in a header": r"(?i)\b(?:bearer|basic|digest|token)\s+[\w.~+/=-]{12,}|\b(?:authorization|cookie|x-[\w-]*(?:key|token|auth)[\w-]*)\s*:\s*\S+",
     "a line of .netrc or .pgpass": r"(?i)\blogin\s+\S+\s+password\s+\S+|(?:^|\s)[\w.*-]+:(?:\d{2,5}|\*):[^\s:]+:[^\s:]+:\S+$",
     "a password's hash": r"\$(?:1|2[abxy]|5|6|7|y|gy|argon2\w*|apr1|scrypt)\$[^\s:]{8,}",
+    "a password told in words": r"(?i)\b(?:password|passphrase|passcode|psk)\s*(?:is|=|:)\s*\S+|\bnmcli\b[^\n|;&]*\s(?:password|wifi-sec\.psk)\s+\S+",
+    "a key given to a program": r"(?i)\bvault\s+login\s+(?!-)\S+|\bhv[sb]\.[\w-]{8,}|\baws\s+configure\s+set\s+\S*(?:key|token|secret)\S*\s+\S+|\bopenssl\b[^\n|;&]*\s-[kK]\s+\S+",
+    "a long number like a key's": r"(?i)(?<![\w/])[0-9a-f]{32,}(?!\w)",
     "an e-mail address": r"[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\b",
     "somebody's ssh key": r"\b(?:ssh-(?:rsa|dss|ed25519)|ecdsa-sha2-\S+)\s+AAAA\S+",
 }

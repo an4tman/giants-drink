@@ -158,6 +158,24 @@ class Key(Lab):
             text = self.told(lambda: self.real_send("/chat/completions", {"a": 1}, 1, key))
             self.assertIn("Lost", text); self.assertNotIn(self.FAKE[8:], text)
 
+    def test_a_key_is_covered_before_a_long_message_is_cut(self):
+        openrouter.PURSE = openrouter.Purse(1)
+        with open(openrouter.KEY, "w") as file: file.write(self.FAKE)
+        self.reply = lambda body: (401, {"error": {"message": "x" * (200 - len(self.FAKE) + 6) + self.FAKE}})
+        self.assertNotIn(self.FAKE[:12], self.told(lambda: play.ask_json("s", "t", model="acme/one")))
+
+    def test_a_cost_that_cannot_be_one_counts_as_all_that_was_set_aside(self):
+        for wrong in (float("nan"), -5.0, float("inf")):
+            openrouter.PURSE = openrouter.Purse(1); self.cost = wrong
+            openrouter.ask("s", "t", "acme/one", answer=500)
+            self.assertTrue(0 < openrouter.PURSE.spent < 1, wrong)
+
+    def test_a_price_that_goes_by_the_clock_is_no_plain_price(self):
+        openrouter.PURSE = openrouter.Purse(1)
+        openrouter.LISTED["acme/clock"] = {"prompt": "0.000001", "completion": "0.000001", "overrides": [{"start_hour": 3, "prompt": "0.000002"}]}
+        with self.assertRaisesRegex(RuntimeError, "no plain price"): openrouter.ask("s", "t", "acme/clock")
+        self.assertEqual(self.sent, [])
+
     def test_an_answer_that_repeats_the_key_is_not_passed_on(self):
         openrouter.PURSE = openrouter.Purse(1)
         with open(openrouter.KEY, "w") as file: file.write(self.FAKE)
@@ -402,6 +420,13 @@ class APerson(Lab):
         folder = self.session("p", 1, real=True)
         self.type(folder, "export DB_PAX\bSS=hunter2\n")
         self.assertEqual({kind for kind, _ in fun.secrets(folder)}, {"a password or key being set"})
+
+    def test_secrets_that_the_second_review_got_past_are_found(self):
+        for k, example in enumerate(("aws configure set aws_secret_access_key wJalr/hunter2", "vault login hvs.hunter2hunter2", "nmcli device wifi connect home password hunter2",
+                                     "openssl enc -aes-256-cbc -k hunter2", "psk=hunter2", "my password is hunter2", "0123456789abcdef0123456789abcdef")):
+            folder = self.session(f"s{k}", 1, real=True); self.type(folder, example + "\n")
+            told = self.said(fun.readable, fun.load(folder), True)
+            self.assertFalse(self.result, example); self.assertNotIn("hunter2", told)
 
     def test_ordinary_work_is_no_secret(self):
         folder = self.session("p", 1, real=True)

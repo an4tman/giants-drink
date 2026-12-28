@@ -74,6 +74,8 @@ def price(model, size=0):
     """Dollars per token of prompt and of answer for a prompt of at most `size` tokens, as listed today."""
     given = listed(model)
     for more in given.get("overrides", []):
+        # Another condition than the prompt's size, such as the time of day, is not one we can hold a price to.
+        if "min_prompt_tokens" not in more: raise RuntimeError(f"{model} has no plain price, so it cannot be kept to a limit")
         if size >= more["min_prompt_tokens"]: given = given | more
     try: into, out, cached = (float(given.get(k) or 0) for k in ("prompt", "completion", "input_cache_write"))
     except (TypeError, ValueError): into = out = cached = 0.0
@@ -179,12 +181,14 @@ def ask(system, text, model, effort="low", timeout=120, answer=ANSWER):
     try:
         status, said = send("/chat/completions", body, timeout, key)
         used, problem = said.get("usage") or {}, said.get("error") or ((said.get("choices") or [{}])[0].get("error"))
-        if used.get("cost") is not None: cost = float(used["cost"])
+        told = float(used["cost"]) if used.get("cost") is not None else None
+        # A cost that cannot be one leaves what was set aside as spent.
+        if told is not None: cost = told if math.isfinite(told) and told >= 0 else held
         elif status in (400, 401, 402, 403, 404, 429, 503): cost = 0.0  # Refused before any work was done.
         about |= {"end": status, "provider": said.get("provider"), "in": used.get("prompt_tokens"), "out": used.get("completion_tokens")}
     except Lost as error: raise Lost(f"{model}: {error}") from None
     finally: PURSE.pay(held, cost, about)
-    message = str((problem or {}).get("message"))[:200].replace(key, "(the key)")
+    message = str((problem or {}).get("message")).replace(key, "(the key)")[:200]
     if status == 402:  # The account's credit, not our limit; calls under way at the same time count against it.
         PURSE.empty = True
         raise OverLimit(f"OpenRouter: {message}")
