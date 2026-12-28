@@ -1,6 +1,6 @@
 # 002: fun runs
 
-**Stage:** 0 · **Requirements:** 1.1, 1.3, 4.1 · **State:** brief (after 001; needs the owner's OpenRouter key)
+**Stage:** 0 · **Requirements:** 1.1, 1.3, 4.1 · **State:** building
 
 ## Why
 Our simulated players score their interest after every move, and it says almost nothing: over 2000 moves, 79
@@ -19,19 +19,20 @@ the testers are also all Claude, and could share a taste that people do not.
    pairs. A critic that cannot is not used.
 4. A person can mark a session they played in five minutes: its moments are shown one by one, to be
    marked liked, disliked or neither.
-5. A report says how often each critic agrees with the person on the marked moments, against guessing.
+5. A report says how often each critic agrees with the person on the marked moments, against guessing. Critics that
+   passed 3 are used meanwhile; the marks refine whom we listen to.
 6. Another company's model can also be the *player*, chosen by an option.
 7. Each run prints what it will cost at most before it starts, stops at a limit given to it, and logs what it spent.
 8. Without a key everything else works as before.
 
 ## Out of scope
-Changing Jane. Using a critic's word to decide anything before 5 has been done with the owner.
+Changing Jane.
 
 ## Good to know
 - Personas for this need a life: what they play and love, what puts them off, the sort of day they had. Keep them
   beside the short ones, which stay for ordinary runs.
-- **Only simulated sessions go to other companies.** A real person's session is sent only when that person says so
-  for that session; it holds everything they typed.
+- **A real person's session goes to other companies only if that person agreed**; it holds everything they typed. The
+  owner has agreed for theirs (2026-12-28). Even so, look for secrets first and leave out a session that has any.
 - The key is read from a file outside the repository, never printed, logged or passed on a command line.
 - Model names and prices change by the week: read them from OpenRouter's public list, and keep the choice in one place.
 - Sessions without Jane are in the recordings of the first baseline (label `nojane`).

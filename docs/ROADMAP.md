@@ -1,7 +1,6 @@
 # Roadmap
 
-Stages in order. Each ends with something the owner can try, and is approved by the owner before it goes
-to `main`. Tasks inside a stage are the orchestrator's to split and order; they live in [tasks/](tasks/).
+Stages in order. Each ends on evidence, with something the owner can try, and the next one begins. Tasks inside a stage are the orchestrator's to split and order; they live in [tasks/](tasks/).
 
 **Now: stage 0.** The order follows three ideas: fun first; then real players as early as we can, since
 they know what simulated ones cannot; then the strange places, each built on the one before.
@@ -9,19 +8,19 @@ they know what simulated ones cannot; then the strange places, each built on the
 | Stage | What it brings | Done when |
 |---|---|---|
 | **0. Foundation** | Goals, roadmap and process written down; testers that type like people | A fresh session picks up the next task from these documents alone |
-| **1. The giant** | Giants in the ordinary game, made for the player who meets them | The owner has met one unannounced, and enjoyed losing to it |
+| **1. The giant** | Giants in the ordinary game, made for the player who meets them | Players of every kind meet one that fits them; critics count it among the best moments; the impatient come back to it |
 | **2. Good company** | Jane tuned by play; beginners and the impatient stay | 1.2, 2.2 and 4.1 hold for every persona |
-| **3. In people's hands** | One-step install, first-run sign-in, visible cost | Someone else installs and plays without help |
-| **4. Score** | Points and a local leaderboard | Players replay or show off because of them |
+| **3. In people's hands** | One-step install, first-run sign-in, visible cost | An agent on a clean machine installs and plays from the README alone |
+| **4. Score** | Points and a local leaderboard | Critics prefer the game with them, and she is no worse company for it |
 | **5. Other places** | Other shells and environments; several machines; images and other media | One session moves between two kinds of place and it feels like one game |
 | **6. Break in** | Planted vulnerabilities, red-team tools and technique | A giant on a machine you do not own falls to a real attack |
-| **7. Off the rails** | The late game: places that are no shell at all, and what becomes of Jane | A long-time player is surprised |
-| **8. Together** | Global leaderboard; a version played in the browser | To be planned with the owner |
+| **7. Off the rails** | The late game: places that are no shell at all, and what becomes of Jane | Late sessions are preferred to early ones, and critics are surprised |
+| **8. Together** | Global leaderboard; a version played in the browser | Planned with the owner: it involves money, accounts and other people's data |
 
 ## The stages
 
 **0. Foundation.** These documents. Simulated players with believable hands, checked against real play, and
-fun runs checked against the owner's own taste. One task taken through the whole process.
+fun runs whose critics can tell a good session from a poor one. One task taken through the whole process.
 
 **1. The giant.** Design in [GIANT.md](GIANT.md). What lies behind a giant is designed while it stands. Every giant
 is checked by script before a player meets it. Readiness is read from ordinary play. The ledger remembers

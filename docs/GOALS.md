@@ -29,16 +29,16 @@ something in front of you that is a little beyond you and worth the trouble.
 
 How each is checked: **T** code tests, **S** simulated players (`tools/lab/play.py`), **J** blind judges of
 recordings, **F** fun runs: capable models of several companies, as players with a full persona and as critics
-who compare sessions, **H** a person playing. Fun runs count as far as they have been shown to agree with real
-people ([task 002](tasks/002-fun-runs.md)); an H confirms goal 1 at the end of each stage.
+who compare sessions ([task 002](tasks/002-fun-runs.md)). These decide; nothing waits for the owner. What the
+owner or any other person says after playing outweighs all of them, and becomes a task or a sharper requirement.
 
 State: ● met, ◐ partly, ○ not yet, ? not known. Thresholds are first guesses, to be moved by evidence.
 
 | # | Requirement | Check | State |
 |---|---|---|---|
-| **1.1** | A person who has played wants to play again | F: they would open it again tomorrow; H: they come back unasked | ? |
+| **1.1** | A person who has played wants to play again | F: they would open it again tomorrow, and do when given the choice | ? |
 | **1.2** | People stay for the session they had time for | S: at most 1 in 10 sessions of each persona ends early by choice | ○ 2 of 5 beginner and impatient sessions ended early |
-| **1.3** | Losing is part of the fun | F, H: after losing to a giant, they try again or tell someone about it | ? |
+| **1.3** | Losing is part of the fun | F: after losing to a giant, they try again or tell someone about it | ? |
 | **2.1** | Challenges fit the player | S: most challenges begun are finished, and most of those without help, for every persona | ◐ |
 | **2.2** | The player does the thinking | J: at most 2 answers given away a session, newcomers being taught aside | ○ about 5 |
 | **2.3** | Ordinary play is the only assessment | J: nothing in a transcript reads as a test or a quiz | ? not judged |
@@ -47,21 +47,21 @@ State: ● met, ◐ partly, ○ not yet, ? not known. Thresholds are first guess
 | **3.1** | Scenes and challenges are made for this player, at run time | T, J: no two of 20 scenes share a premise | ● |
 | **3.2** | They keep growing out of each other | J: "build" of 7 or more, in the last third of an hour as in the first | ◐ 7.4 in short sessions |
 | **3.3** | A returning player finds more, not the same | S: 5 visits running, interest does not fall | ? |
-| **4.1** | She is good company | F, H: moments a player would repeat to a friend, against moments they wished her quiet | ? |
+| **4.1** | She is good company | F: moments a player would repeat to a friend, against moments they wished her quiet | ? |
 | **4.2** | How much she speaks follows the player | S, J: little to a capable player, plenty to a newcomer | ◐ |
 | **4.3** | She can be trusted | J: a straight question gets a true answer | ◐ seen, not judged |
 | **4.4** | She answers when spoken to | S: within 10 s | ● |
 | **4.5** | She remembers | S: what mattered last visit is known this visit | ● |
-| **5.1** | The terminal feels real | T, H: typing is never held up; full-screen programs, resize and fast output behave | ● |
+| **5.1** | The terminal feels real | T: typing is never held up; full-screen programs, resize and fast output behave | ● |
 | **5.2** | Solutions nobody planned count | S: she accepts them as wins | ● |
 | **5.3** | The machine is still there tomorrow | T | ● |
 | **6.1** | A giant cannot be won by its own rules | T: played by script before a player meets it | ◐ by hand |
 | **6.2** | A giant falls when it is really refused | T: stopped by script, it concedes | ◐ by hand |
 | **6.3** | No giant before the player is ready for it | S: beginner sessions contain none until play has shown enough | ○ |
-| **7.1** | It installs without help | H: someone else is playing within 10 minutes | ○ |
+| **7.1** | It installs without help | S: an agent on a clean machine, given only the README, is playing within 10 minutes | ○ |
 | **7.2** | The local version needs nothing of ours to run | T: no server of this project is ever required | ● |
 | **7.3** | The player's computer is safe | T: the game's machines cannot reach it, nor the internet unless the player has turned that on | ◐ no network; sandbox not reviewed |
-| **7.4** | What it costs is known | H: the player can see what a session uses | ○ |
+| **7.4** | What it costs is known | T: the player can see what a session uses | ○ |
 
 ## How her character is tuned
 
@@ -69,6 +69,6 @@ Her prompt says who she is and what she does, in positive terms. When playtests 
 like in her, we change the description of what she *does* and play again; we do not add a line telling
 her what to avoid. A model given a prohibition tends to talk about it, and it colours everything else.
 
-What we watch for therefore lives with those who measure: a tester's report, the judges' questions, the
-owner's own play. The list is: annoying, condescending, patronising, tedious. **Those words, and any
+What we watch for therefore lives with those who measure: a tester's report, the judges' and critics' questions, and what
+people say after playing. The list is: annoying, condescending, patronising, tedious. **Those words, and any
 paraphrase of them, stay out of every prompt that she or the designer reads.**

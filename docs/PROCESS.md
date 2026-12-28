@@ -7,9 +7,9 @@ agent knows only what it can read. Role definitions are in `.claude/agents/`.
 
 | Role | Does | Does not |
 |---|---|---|
-| **Owner** | Sets goals, approves stages, judges fun | |
+| **Owner** | Sets the goals; looks in, plays, gives feedback | Get waited for |
 | **Orchestrator** (the main session) | Picks the task, writes its brief, hands it out, checks the evidence, merges, keeps these documents true | Build more than a few lines, or grade its own work |
-| **Builder** | Builds one task in its own worktree, with code tests | Say whether players will like it |
+| **Builder** | Builds one task in its own worktree, with code tests | Say whether players will like it, or merge it |
 | **Reviewer** | Reads the change against the brief; looks for bugs and unmet criteria | Fix them, or read the builder's report |
 | **Playtester** | Runs simulated players and blind judges on builds called A and B, and reports | See the brief, the change, or which build is new |
 
@@ -38,7 +38,7 @@ brief. Fixes are not stacked on something broken.
 |---|---|
 | Does it still work? | 3 short ones, different personas |
 | Is it better than before? | 10 or more on each side, the same personas on both |
-| Is the stage done? | Every persona, one hour-long session, one series of 5 visits, then the owner |
+| Is the stage done? | Every persona, one hour-long session, one series of 5 visits, a fun run against the stage before |
 
 Five sessions a side could not tell our two prompts apart. When a difference is within the noise, the
 report says "no difference found", and the simpler version stays.
@@ -46,20 +46,25 @@ report says "no difference found", and the simpler version stays.
 Testing runs on the owner's Claude plan (`GIANTS_DRINK_BACKEND=claude`), never on paid API credit. It draws on a
 usage limit, so sessions run a few at a time and the cheapest check that could fail goes first.
 
-## When to stop for the owner
+## The owner looks in
 
-Otherwise the orchestrator goes on by itself to the end of the stage.
+Development does not wait for the owner. Judgements, fun included, are made on evidence by the roles above. When a
+question comes up that the owner might see differently, the orchestrator picks the answer that fits the goals
+best, writes it in [DECISIONS.md](DECISIONS.md) as its own (the owner can overturn it), and goes on.
 
-- A goal, a decision or a promise would change.
-- It would spend API credit or other money.
-- It would be public: a push, a release, a post.
-- Something of the owner's would be deleted.
-- Two honest readings of a goal lead to different games.
-- Only a person can answer it: is it fun?
+[STATUS.md](STATUS.md) is what the owner reads on looking in: what is new and how to try it in one command, what is under
+way, what was decided, what went wrong. It is updated with every finished task. Whatever the owner says
+comes first in the next piece of work.
 
-**At the end of a stage** the owner gets a short report: what is new and how to try it in one command, what the
-evidence says, what failed, what needs deciding. After approval the stage branch goes to `main` and is
-pushed. Until then it stays on this computer.
+**When a stage's "done when" is met**, the stage goes to `main`, is pushed, and the next begins.
+
+**Only these wait for a yes:**
+- changing a goal, or a promise made to players;
+- spending beyond a limit the owner has set (OpenRouter: the key's own limit; paid Anthropic credit: none);
+- deleting something of the owner's;
+- licence, title, accounts, and speaking in public (releases, posts, package registries).
+
+One of these does not stop the rest: the question goes into STATUS.md and other work goes on.
 
 ## Writing prompts for the game
 

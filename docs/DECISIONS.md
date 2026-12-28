@@ -1,12 +1,12 @@
 # Decisions
 
-What is settled, and why. Newest first. A decision is changed by the owner, by adding a new entry that
-names the old one. The reasons behind older choices are in [archive/](archive/).
+What is settled, and why. Newest first. A decision is changed by adding a new entry that names
+the old one. Those the orchestrator took by itself say so, and the owner can overturn them. The reasons behind older choices are in [archive/](archive/).
 
 | Date | Decision | Why |
 |---|---|---|
-| 2026-12-28 | Development follows [PROCESS.md](PROCESS.md): one orchestrator, builders, independent testers; the owner looks in at the end of a stage | Long stretches of work without the owner, on evidence that can be trusted |
-| 2026-12-28 | `main` is always the latest approved version | Visitors see something that works |
+| 2026-12-28 | Development follows [PROCESS.md](PROCESS.md): one orchestrator, builders, independent testers. Judgements are made on evidence and do not wait for the owner, who looks in and gives feedback at any time | Long stretches of development, on evidence that can be trusted |
+| 2026-12-28 | `main` is always the latest version whose stage met its evidence | Visitors see something that works |
 | 2026-12-28 | Meant for the public. The locally installed version is free software for good | The owner's promise |
 | 2026-12-28 | Jane's character is tuned by play, in positive terms, never by prohibitions | Prohibitions leak into what a model says and does |
 | 2026-12-23 | The title stays, and the game earns it with giants | See [GIANT.md](GIANT.md) |
@@ -22,7 +22,9 @@ names the old one. The reasons behind older choices are in [archive/](archive/).
 | 2026-12-19 | Commands run in a real container; the model never makes up their output | Goal 5 |
 | 2026-12-19 | Rust, Ratatui, `vt100`, `portable-pty`, the Anthropic SDK behind a provider boundary | |
 
-## Open, for the owner
+## Open
+
+Settled by the orchestrator when the stage needs it, unless the owner says something first.
 
 - How far may Jane deceive the player: faked output, files that lie? (Before stage 7.)
 - What changes when the player is a child? (Before stage 3.)
