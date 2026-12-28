@@ -59,7 +59,7 @@ check_machine() {
             *']133;A]133;B]133;C]133;D;1'*) ;;
             *) echo "$image: the marks around a command that failed are not A, B, C and D;1 but $marks"; exit 1 ;;
         esac
-        if docker logs "$name" | grep -a 'outpost.*: line [0-9]'; then echo "$image: a script failed at login"; exit 1; fi
+        if docker logs "$name" | grep -aE '^-?bash: '; then echo "$image: bash complains at login"; exit 1; fi
         docker rm -f "$name"
         echo "$image: starts, and answers as the game expects"
     done

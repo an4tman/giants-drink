@@ -118,10 +118,10 @@ She acts as root in the container through `docker exec`; the player never sees t
 ## Tools for development
 
 - `tools/check.sh` runs every check that a change has to pass, and `tools/check.sh lint test` only those named: format, lint,
-  test, build, machine (both images build and start; needs docker), python, dependencies (known vulnerabilities,
-  and licences that do not fit ours: `deny.toml`). GitHub runs the same script on every push and proposed change
-  (`.github/workflows/checks.yml`), without the heavy ones if only documents changed. The versions of Rust and of
-  the actions it uses are pinned there, those of the fetched programs in the script.
+  test, build, machine (both images build, start and answer as the game expects; needs docker), python (two minutes),
+  dependencies (known vulnerabilities, and licences that do not fit ours: `deny.toml`). GitHub runs the same script on
+  every push and proposed change (`.github/workflows/checks.yml`); a proposal that touches documents alone skips the
+  heavy ones. The versions of Rust and of the programs it fetches are pinned in the script.
 - `git config blame.ignoreRevsFile .git-blame-ignore-revs` makes `git blame` skip commits that only change formatting.
 - `tools/lab/play.py` measures play itself: a small model with a persona (`tools/lab/players/`) sits at
   the real game in a private tmux, sees only the screen, types, dawdles, and leaves when bored.
