@@ -28,16 +28,17 @@ something in front of you that is a little beyond you and worth the trouble.
 ## Requirements
 
 How each is checked: **T** code tests, **S** simulated players (`tools/lab/play.py`), **J** blind judges of
-recordings, **H** a person playing. Simulated players find where people get stuck or leave; they cannot
-tell us whether something is fun, so nothing under goal 1 is met without an H.
+recordings, **F** fun runs: capable models of several companies, as players with a full persona and as critics
+who compare sessions, **H** a person playing. Fun runs count as far as they have been shown to agree with real
+people ([task 002](tasks/002-fun-runs.md)); an H confirms goal 1 at the end of each stage.
 
 State: ● met, ◐ partly, ○ not yet, ? not known. Thresholds are first guesses, to be moved by evidence.
 
 | # | Requirement | Check | State |
 |---|---|---|---|
-| **1.1** | A person who has played wants to play again | H: they come back unasked | ? |
+| **1.1** | A person who has played wants to play again | F: they would open it again tomorrow; H: they come back unasked | ? |
 | **1.2** | People stay for the session they had time for | S: at most 1 in 10 sessions of each persona ends early by choice | ○ 2 of 5 beginner and impatient sessions ended early |
-| **1.3** | Losing is part of the fun | H: after losing to a giant, they try again or tell someone about it | ? |
+| **1.3** | Losing is part of the fun | F, H: after losing to a giant, they try again or tell someone about it | ? |
 | **2.1** | Challenges fit the player | S: most challenges begun are finished, and most of those without help, for every persona | ◐ |
 | **2.2** | The player does the thinking | J: at most 2 answers given away a session, newcomers being taught aside | ○ about 5 |
 | **2.3** | Ordinary play is the only assessment | J: nothing in a transcript reads as a test or a quiz | ? not judged |
@@ -46,7 +47,7 @@ State: ● met, ◐ partly, ○ not yet, ? not known. Thresholds are first guess
 | **3.1** | Scenes and challenges are made for this player, at run time | T, J: no two of 20 scenes share a premise | ● |
 | **3.2** | They keep growing out of each other | J: "build" of 7 or more, in the last third of an hour as in the first | ◐ 7.4 in short sessions |
 | **3.3** | A returning player finds more, not the same | S: 5 visits running, interest does not fall | ? |
-| **4.1** | She is good company | H; J: moments a player would repeat to a friend, against moments they wished her quiet | ? |
+| **4.1** | She is good company | F, H: moments a player would repeat to a friend, against moments they wished her quiet | ? |
 | **4.2** | How much she speaks follows the player | S, J: little to a capable player, plenty to a newcomer | ◐ |
 | **4.3** | She can be trusted | J: a straight question gets a true answer | ◐ seen, not judged |
 | **4.4** | She answers when spoken to | S: within 10 s | ● |

@@ -1,0 +1,39 @@
+# 002: fun runs
+
+**Stage:** 0 · **Requirements:** 1.1, 1.3, 4.1 · **State:** brief (after 001; needs the owner's OpenRouter key)
+
+## Why
+Our simulated players score their interest after every move, and it says almost nothing: over 2000 moves, 79
+to 98% are a 3 or a 4. That is a small persona on a mid-sized model at low effort, asked for a number while busy
+playing. A capable model with a full persona, asked a better question, may judge fun well. Jane, the designer and
+the testers are also all Claude, and could share a taste that people do not.
+
+## Done when
+1. After a session the player, still in character, writes a short review of it: what they would tell a friend, the
+   moment they liked most, the moment they wished away, whether they would open it again tomorrow. Quotes come
+   from the session.
+2. Critics from at least three companies' models read two sessions, not knowing which build is which, and say which
+   they would rather have played and why. Every pair is read in both orders; a critic that changes its mind with
+   the order counts as undecided.
+3. Critics can tell the obvious: they prefer the ordinary game to the same game without Jane in at least 8 of 10
+   pairs. A critic that cannot is not used.
+4. A person can mark a session they played in five minutes: its moments are shown one by one, to be
+   marked liked, disliked or neither.
+5. A report says how often each critic agrees with the person on the marked moments, against guessing.
+6. Another company's model can also be the *player*, chosen by an option.
+7. Each run prints what it will cost at most before it starts, stops at a limit given to it, and logs what it spent.
+8. Without a key everything else works as before.
+
+## Out of scope
+Changing Jane. Using a critic's word to decide anything before 5 has been done with the owner.
+
+## Good to know
+- Personas for this need a life: what they play and love, what puts them off, the sort of day they had. Keep them
+  beside the short ones, which stay for ordinary runs.
+- **Only simulated sessions go to other companies.** A real person's session is sent only when that person says so
+  for that session; it holds everything they typed.
+- The key is read from a file outside the repository, never printed, logged or passed on a command line.
+- Model names and prices change by the week: read them from OpenRouter's public list, and keep the choice in one place.
+- Sessions without Jane are in the recordings of the first baseline (label `nojane`).
+
+## Result

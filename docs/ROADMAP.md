@@ -20,8 +20,8 @@ they know what simulated ones cannot; then the strange places, each built on the
 
 ## The stages
 
-**0. Foundation.** These documents. Simulated players with believable hands, checked against real play. One
-task taken through the whole process.
+**0. Foundation.** These documents. Simulated players with believable hands, checked against real play, and
+fun runs checked against the owner's own taste. One task taken through the whole process.
 
 **1. The giant.** Design in [GIANT.md](GIANT.md). What lies behind a giant is designed while it stands. Every giant
 is checked by script before a player meets it. Readiness is read from ordinary play. The ledger remembers
