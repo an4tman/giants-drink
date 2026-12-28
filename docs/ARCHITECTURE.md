@@ -2,7 +2,8 @@
 
 "Jane" is a label used in the code and the documents; in the game she has no name.
 
-- **Commands run in a real container** with no network. The model never makes up their output.
+- **Today the place is a container** running Linux, with no network. Commands run in it and the model changes it
+  from inside. That is how things are built now, not a limit on what the place may be: see goal 5 and stage 5.
 - **Jane sits above it.** She sees the screen and how each command was typed, and acts through tools: run a
   command as root in the container, speak through the avatar, suggest a command, ask for a design, keep the ledger.
 - **She never holds up the prompt.** Model calls run beside the player's input.

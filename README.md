@@ -2,8 +2,8 @@
 
 A terminal with something living in it. You get what looks like an ordinary shell on a small Linux
 machine. A presence without a name watches how you work, changes the machine around you, and in her
-own time shows herself. What she puts in front of you is made for you as you play, the shell is real, and
-anything that works is a solution.
+own time shows herself. What she puts in front of you is made for you as you play, what you do has
+consequences, and anything that works is a solution.
 
 It is early: it plays, and it is changing quickly. Linux only for now.
 

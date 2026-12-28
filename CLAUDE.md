@@ -1,6 +1,6 @@
 # Giant's Drink
 
-A game in a real shell, run by a model. "Jane" is our working name for her; nothing the player or the
+A game that opens as an ordinary terminal and is run by a model, which may turn it into something else. "Jane" is our working name for her; nothing the player or the
 model reads gives her a name.
 
 **Before any development, read `docs/PROCESS.md`.** The main session is the orchestrator described there. It
