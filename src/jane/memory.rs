@@ -138,7 +138,10 @@ impl Ledger {
                 return Err(format!("`{name}` has already ended: {}.", ended.name()));
             }
             (_, None) if self.in_play().next().is_some() => {
-                return Err(format!("Nothing called `{name}` is in play. In play: {}. Use that name, or mark this one `started` first.", self.names_in_play()));
+                return Err(format!(
+                    "Nothing called `{name}` is in play. In play: {}. Use that name, or mark this one `started` first.",
+                    self.names_in_play()
+                ));
             }
             _ => {}
         }
@@ -233,10 +236,14 @@ impl Ledger {
             }
             lines.push(line);
         }
-        let turn_in_play =
-            self.in_play().any(|challenge| challenge.plan.as_ref().is_some_and(|plan| plan.place == Place::Turns));
+        let turn_in_play = self.in_play().any(|challenge| challenge.plan.as_ref().is_some_and(|plan| plan.place == Place::Turns));
         let since = if self.turns == 0 { "so far, with no turn yet" } else { "since the last turn" };
-        lines.push(format!("\nChapters turned: {}. Challenges finished {since}: {}. In play now: {}.", self.turns, self.finished_since_turn, self.names_in_play()));
+        lines.push(format!(
+            "\nChapters turned: {}. Challenges finished {since}: {}. In play now: {}.",
+            self.turns,
+            self.finished_since_turn,
+            self.names_in_play()
+        ));
         if turn_in_play {
             lines.push("The one in play is this chapter's turn; your design comes after it.".into());
         }

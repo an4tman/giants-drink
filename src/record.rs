@@ -75,9 +75,7 @@ impl Recorder {
         let events = BufWriter::new(File::create(dir.join("events.jsonl"))?);
 
         let (tx, rx) = mpsc::channel();
-        std::thread::Builder::new()
-            .name("recorder".into())
-            .spawn(move || writer(rx, cast, events))?;
+        std::thread::Builder::new().name("recorder".into()).spawn(move || writer(rx, cast, events))?;
         Ok((Self { start, tx: Some(tx) }, Some(dir)))
     }
 
@@ -218,9 +216,7 @@ pub fn runs_dir() -> PathBuf {
     let data = std::env::var_os("XDG_DATA_HOME")
         .filter(|d| !d.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/share")
-        });
+        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/share"));
     data.join("giants-drink").join("runs")
 }
 
@@ -276,10 +272,7 @@ pub fn local_time(unix: u64) -> LocalTime {
 impl LocalTime {
     /// `YYYYMMDD-HHMMSS`
     pub fn folder_name(&self) -> String {
-        format!(
-            "{:04}{:02}{:02}-{:02}{:02}{:02}",
-            self.year, self.month, self.day, self.hour, self.minute, self.second
-        )
+        format!("{:04}{:02}{:02}-{:02}{:02}{:02}", self.year, self.month, self.day, self.hour, self.minute, self.second)
     }
 
     /// ISO 8601 with offset, e.g. `2026-12-19T16:33:05+01:00`.

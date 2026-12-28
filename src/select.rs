@@ -32,8 +32,7 @@ impl Selection {
 
     pub fn contains(&self, column: u16, row: u16) -> bool {
         let ((first_column, first_row), (last_column, last_row)) = self.ordered();
-        (row > first_row || (row == first_row && column >= first_column))
-            && (row < last_row || (row == last_row && column <= last_column))
+        (row > first_row || (row == first_row && column >= first_column)) && (row < last_row || (row == last_row && column <= last_column))
     }
 
     /// The selected text as shown in `shown`. `wrapped` says whether a row of the terminal
@@ -127,10 +126,10 @@ pub fn render(buf: &mut Buffer, area: Rect, selection: &Selection) {
     let ((_, first_row), (_, last_row)) = selection.ordered();
     for row in first_row..=last_row.min(area.height.saturating_sub(1)) {
         for column in 0..area.width {
-            if selection.contains(column, row) {
-                if let Some(cell) = buf.cell_mut((area.x + column, area.y + row)) {
-                    cell.modifier.toggle(Modifier::REVERSED);
-                }
+            if selection.contains(column, row)
+                && let Some(cell) = buf.cell_mut((area.x + column, area.y + row))
+            {
+                cell.modifier.toggle(Modifier::REVERSED);
             }
         }
     }

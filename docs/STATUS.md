@@ -4,12 +4,19 @@
 
 **Try it:** `cargo run --release` for the game; `python3 tools/lab/giant.py play sneeve` for a giant on its own.
 
+**New**
+- [001](tasks/001-testers-with-human-hands.md): simulated players make and correct mistakes much as a real one does; a new
+  persona, the breaker. Results from before this do not compare with later ones.
+- [003](tasks/003-ci.md): every push and proposed change is checked; `tools/check.sh` runs the same checks here. First run on
+  GitHub comes with the push of stage 0.
+
 **Under way**
-- [001](tasks/001-testers-with-human-hands.md): simulated players that type like people.
 - [002](tasks/002-fun-runs.md): fun runs, with other companies' models as critics.
 
 **Next:** stage 1, the giant in the ordinary game.
 
-**Decided without the owner:** nothing yet.
+**Decided without the owner:** the place may lie to the player, but Jane answers a straight question truthfully.
+
+**Went wrong:** mouse-wheel scrolling was first counted as the owner's typing; the review caught it.
 
 **Waiting for the owner:** nothing. Always welcome: how a session felt.

@@ -2,7 +2,8 @@
 
 "Jane" is a label used in the code and the documents; in the game she has no name.
 
-- **Commands run in a real container** with no network. The model never makes up their output.
+- **Today the place is a container** running Linux, with no network. Commands run in it and the model changes it
+  from inside. That is how things are built now, not a limit on what the place may be: see goal 5 and stage 5.
 - **Jane sits above it.** She sees the screen and how each command was typed, and acts through tools: run a
   command as root in the container, speak through the avatar, suggest a command, ask for a design, keep the ledger.
 - **She never holds up the prompt.** Model calls run beside the player's input.
@@ -116,6 +117,12 @@ She acts as root in the container through `docker exec`; the player never sees t
 
 ## Tools for development
 
+- `tools/check.sh` runs every check that a change has to pass, and `tools/check.sh lint test` only those named: format, lint,
+  test, build, machine (both images build, start and answer as the game expects; needs docker), python (two minutes),
+  dependencies (known vulnerabilities, and licences that do not fit ours: `deny.toml`). GitHub runs the same script on
+  every push and proposed change (`.github/workflows/checks.yml`); a proposal that touches documents alone skips the
+  heavy ones. The versions of Rust and of the programs it fetches are pinned in the script.
+- `git config blame.ignoreRevsFile .git-blame-ignore-revs` makes `git blame` skip commits that only change formatting.
 - `tools/lab/play.py` measures play itself: a small model with a persona (`tools/lab/players/`) sits at
   the real game in a private tmux, sees only the screen, types, dawdles, and leaves when bored.
   `play.py run --bin target/release/giants-drink --persona engineer,beginner --runs 2 --label NAME`
@@ -131,6 +138,10 @@ She acts as root in the container through `docker exec`; the player never sees t
   OpenRouter (`tools/lab/openrouter.py`): the key is in `~/.config/giants-drink/openrouter.key`, a run stops at
   its `--limit`, and what was spent is in `tools/lab/out/play/spent.jsonl`. Without a key the rest works.
 - `python3 tools/lab/test_lab.py` tests these tools, without a model or the network.
+- `tools/lab/hands.py` is how those players type: slips and going back for them, an uneven beat, Tab, Up, a line
+  begun again; the persona file says how much of each. `play.py hands WHAT...` counts the same things in any
+  recordings, side by side, without showing what was typed. `python3 tools/lab/test_hands.py` tests both,
+  against a real bash and without a model.
 - `giants-drink try scene|ahead|lines` prints what the models write (a scene with its candidates, or
   the loading lines) without starting a game; `try design PLAYER STATE [EVENTS.jsonl]` does the same for
   a design, as if the challenges recorded in that run's `events.jsonl` had come before it.

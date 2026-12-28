@@ -24,8 +24,8 @@ use std::{
 use anyhow::Result;
 use crossterm::{
     event::{
-        DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture, Event,
-        EventStream, KeyCode, KeyEventKind, KeyModifiers, MouseEventKind,
+        DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture, Event, EventStream, KeyCode, KeyEventKind,
+        KeyModifiers, MouseEventKind,
     },
     execute,
 };
@@ -34,12 +34,18 @@ use ratatui::layout::Rect;
 use serde_json::json;
 use tokio::sync::mpsc;
 
-use crate::{machine::{Keeper, Machine, Trouble}, record::Recorder};
+use crate::{
+    machine::{Keeper, Machine, Trouble},
+    record::Recorder,
+};
 
 pub enum AppEvent {
     ShellOutput(Vec<u8>),
     ShellExited,
-    JaneSay { text: String, mood: sprite::Mood },
+    JaneSay {
+        text: String,
+        mood: sprite::Mood,
+    },
     /// Jane has started (true) or finished (false) working out a reply.
     JaneThinking(bool),
     /// A call to the model failed; one plain line to show the player.
@@ -105,8 +111,7 @@ impl<'a> Prompt<'a> {
     /// Nothing is typed on the line.
     fn empty(&self) -> bool {
         if self.tracker.at_marked_prompt() {
-            self.start.is_some_and(|at| self.screen.cursor_position() == at)
-                && self.text().is_some_and(|t| t.trim().is_empty())
+            self.start.is_some_and(|at| self.screen.cursor_position() == at) && self.text().is_some_and(|t| t.trim().is_empty())
         } else {
             self.tracker.typed() == 0
         }
@@ -194,7 +199,9 @@ async fn main() -> Result<()> {
             }
         }
     } else if plan.fresh {
-        anyhow::bail!("only the machine of a full game is kept, not of one without the model or on the stock scene, so there is none to replace");
+        anyhow::bail!(
+            "only the machine of a full game is kept, not of one without the model or on the stock scene, so there is none to replace"
+        );
     }
     if plan.fresh && plan.keeper.as_ref().and_then(Keeper::machine).is_some_and(|machine| machine.built) && !agreed_to_lose_it()? {
         println!("Your machine is as you left it.");
@@ -229,7 +236,9 @@ async fn main() -> Result<()> {
                 eprintln!("\nThe shell exited at once. If it does so every time, `giants-drink new` starts another machine.");
                 std::process::exit(1);
             }
-            eprintln!("\nThe shell exited at once. Build the world first: docker build -t {image} world && docker build --target blank -t {image}:blank world");
+            eprintln!(
+                "\nThe shell exited at once. Build the world first: docker build -t {image} world && docker build --target blank -t {image}:blank world"
+            );
             std::process::exit(1);
         }
         Ok(_) => Ok(()),
@@ -468,12 +477,7 @@ async fn connecting_while<T>(
 }
 
 /// Sends the selected text to the host terminal's clipboard and primary selection.
-fn copy_selection(
-    selection: Option<&select::Selection>,
-    shown: &ratatui::buffer::Buffer,
-    screen: &vt100::Screen,
-    record: &Recorder,
-) {
+fn copy_selection(selection: Option<&select::Selection>, shown: &ratatui::buffer::Buffer, screen: &vt100::Screen, record: &Recorder) {
     use std::io::Write;
     let text = selection.map(|chosen| chosen.text(shown, |row| screen.row_wrapped(row)));
     let Some(text) = text.filter(|text| !text.trim().is_empty()) else { return };
@@ -558,12 +562,7 @@ async fn run(terminal: &mut ratatui::DefaultTerminal, plan: Plan, sprites: sprit
     // The shell's output waits in a short queue. When it is full the shell waits too, as it would
     // at a slow terminal: with no limit, `yes` got far ahead of the screen and Ctrl-C seemed dead.
     let (shell_tx, mut shell_rx) = mpsc::channel(16);
-    let mut parser = vt100::Parser::new_with_callbacks(
-        nonzero(area.height),
-        nonzero(area.width),
-        2000,
-        digest::Marks::default(),
-    );
+    let mut parser = vt100::Parser::new_with_callbacks(nonzero(area.height), nonzero(area.width), 2000, digest::Marks::default());
     let mut tracker = digest::Tracker::new();
     let mut state = Loading { began: Instant::now(), closing: Closing::listen()?, writing: None, lines: None };
 
@@ -740,10 +739,8 @@ async fn run(terminal: &mut ratatui::DefaultTerminal, plan: Plan, sprites: sprit
 
     // Jane is also woken when the player sits idle, at a prompt or in front of a running
     // program: how soon is in `pace.rs`. Any key starts the count again.
-    let patience = pace::Patience {
-        short: env_seconds("GIANTS_DRINK_STALL_SHORT", 25.0),
-        long: env_seconds("GIANTS_DRINK_STALL_LONG", 120.0),
-    };
+    let patience =
+        pace::Patience { short: env_seconds("GIANTS_DRINK_STALL_SHORT", 25.0), long: env_seconds("GIANTS_DRINK_STALL_LONG", 120.0) };
     let mut last_input = Instant::now();
     let mut last_output = Instant::now();
     let mut last_said = Instant::now();
@@ -1105,14 +1102,15 @@ async fn run(terminal: &mut ratatui::DefaultTerminal, plan: Plan, sprites: sprit
                         select::render(frame.buffer_mut(), area, chosen);
                     }
                     // Out of character: a plain line across the top when the model cannot be reached.
-                    if let Some((line, since)) = &notice {
-                        if since.elapsed() < Duration::from_secs(20) && area.height > 0 {
-                            let style = ratatui::style::Style::default()
-                                .fg(ratatui::style::Color::Black)
-                                .bg(ratatui::style::Color::Yellow);
-                            let text = format!(" {line} ");
-                            frame.buffer_mut().set_stringn(0, 0, &text, area.width as usize, style);
-                        }
+                    if let Some((line, since)) = &notice
+                        && since.elapsed() < Duration::from_secs(20)
+                        && area.height > 0
+                    {
+                        let style = ratatui::style::Style::default()
+                            .fg(ratatui::style::Color::Black)
+                            .bg(ratatui::style::Color::Yellow);
+                        let text = format!(" {line} ");
+                        frame.buffer_mut().set_stringn(0, 0, &text, area.width as usize, style);
                     }
                     term::draw_scrolled(frame.buffer_mut(), area, back);
                     if let Some(row) = cursor_shown.filter(|_| !screen.hide_cursor()) {

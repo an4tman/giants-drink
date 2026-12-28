@@ -48,11 +48,8 @@ pub fn parse_scene(answer: &str) -> Option<Scene> {
         .collect();
     let login = section(&text, "LOGIN", Some("PREMISE"))?.trim_end().to_string();
     let premise = section(&text, "PREMISE", Some("BUILD"))?.trim().to_string();
-    let build = section(&text, "BUILD", Some("NOTES"))?
-        .lines()
-        .filter(|line| !line.trim_start().starts_with("```"))
-        .collect::<Vec<_>>()
-        .join("\n");
+    let build =
+        section(&text, "BUILD", Some("NOTES"))?.lines().filter(|line| !line.trim_start().starts_with("```")).collect::<Vec<_>>().join("\n");
     let notes = section(&text, "NOTES", None)?.trim().to_string();
     let hostname = hostname.trim_matches('-').to_string();
     if hostname.is_empty() || login.trim().is_empty() || premise.is_empty() || build.trim().is_empty() || notes.is_empty() {
@@ -190,10 +187,7 @@ pub async fn prepare_next(record: Recorder, blank_image: String) {
     let Some(mut scene) = write_scene(&record, Pace::Ahead).await else { return };
     let scratch = format!("giants-drink-scratch-{}", std::process::id());
     let started = tokio::process::Command::new("docker")
-        .args([
-            "run", "-d", "--rm", "--name", &scratch, "--hostname", &scene.hostname,
-            "-u", "root", "--entrypoint", "sleep",
-        ])
+        .args(["run", "-d", "--rm", "--name", &scratch, "--hostname", &scene.hostname, "-u", "root", "--entrypoint", "sleep"])
         .args(crate::shell::LIMITS)
         .args([&blank_image, "180"])
         .stdout(std::process::Stdio::null())
@@ -347,7 +341,9 @@ mod tests {
 
     #[test]
     fn loading_lines_are_tidied_and_the_unfit_dropped() {
-        let lines = loading_lines_from("1. Aging the log files.\n- sweeping up, badly\nok\nsweeping up, badly\n\nthis one goes on for far too long to fit on the line of a loading screen at all");
+        let lines = loading_lines_from(
+            "1. Aging the log files.\n- sweeping up, badly\nok\nsweeping up, badly\n\nthis one goes on for far too long to fit on the line of a loading screen at all",
+        );
         assert_eq!(lines, ["aging the log files", "sweeping up, badly"]);
     }
 

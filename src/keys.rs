@@ -51,11 +51,7 @@ pub fn scroll_key(key: &KeyEvent, modes: Modes, rows: u16) -> Option<isize> {
         KeyCode::PageDown => -page,
         _ => return None,
     };
-    let scrolls = if key.modifiers.is_empty() {
-        !modes.alternate_screen
-    } else {
-        key.modifiers == KeyModifiers::SHIFT
-    };
+    let scrolls = if key.modifiers.is_empty() { !modes.alternate_screen } else { key.modifiers == KeyModifiers::SHIFT };
     scrolls.then_some(by)
 }
 
@@ -71,10 +67,7 @@ pub fn wheel(event: &MouseEvent, modes: Modes) -> Option<Wheel> {
         _ => return None,
     };
     // X10 mode (`Press`) reports the three buttons only, never the wheel.
-    let reports = matches!(
-        modes.mouse,
-        MouseProtocolMode::PressRelease | MouseProtocolMode::ButtonMotion | MouseProtocolMode::AnyMotion
-    );
+    let reports = matches!(modes.mouse, MouseProtocolMode::PressRelease | MouseProtocolMode::ButtonMotion | MouseProtocolMode::AnyMotion);
     Some(if reports {
         Wheel::Program { bytes: wheel_report(event, up, modes.mouse_encoding), note: "wheel report to the program" }
     } else if modes.alternate_screen {
@@ -129,13 +122,8 @@ pub fn encode(key: &KeyEvent, app_cursor: bool) -> Vec<u8> {
             format!("\x1b[{letter}").into_bytes()
         }
     };
-    let csi_tilde = |n: u8| -> Vec<u8> {
-        if modifier > 1 {
-            format!("\x1b[{n};{modifier}~").into_bytes()
-        } else {
-            format!("\x1b[{n}~").into_bytes()
-        }
-    };
+    let csi_tilde =
+        |n: u8| -> Vec<u8> { if modifier > 1 { format!("\x1b[{n};{modifier}~").into_bytes() } else { format!("\x1b[{n}~").into_bytes() } };
 
     let mut alt_prefix = alt;
     let bytes: Vec<u8> = match key.code {
@@ -166,16 +154,46 @@ pub fn encode(key: &KeyEvent, app_cursor: bool) -> Vec<u8> {
         KeyCode::Tab => vec![b'\t'],
         KeyCode::BackTab => b"\x1b[Z".to_vec(),
         KeyCode::Esc => vec![0x1b],
-        KeyCode::Up => { alt_prefix = false; csi_letter('A') }
-        KeyCode::Down => { alt_prefix = false; csi_letter('B') }
-        KeyCode::Right => { alt_prefix = false; csi_letter('C') }
-        KeyCode::Left => { alt_prefix = false; csi_letter('D') }
-        KeyCode::Home => { alt_prefix = false; csi_letter('H') }
-        KeyCode::End => { alt_prefix = false; csi_letter('F') }
-        KeyCode::Insert => { alt_prefix = false; csi_tilde(2) }
-        KeyCode::Delete => { alt_prefix = false; csi_tilde(3) }
-        KeyCode::PageUp => { alt_prefix = false; csi_tilde(5) }
-        KeyCode::PageDown => { alt_prefix = false; csi_tilde(6) }
+        KeyCode::Up => {
+            alt_prefix = false;
+            csi_letter('A')
+        }
+        KeyCode::Down => {
+            alt_prefix = false;
+            csi_letter('B')
+        }
+        KeyCode::Right => {
+            alt_prefix = false;
+            csi_letter('C')
+        }
+        KeyCode::Left => {
+            alt_prefix = false;
+            csi_letter('D')
+        }
+        KeyCode::Home => {
+            alt_prefix = false;
+            csi_letter('H')
+        }
+        KeyCode::End => {
+            alt_prefix = false;
+            csi_letter('F')
+        }
+        KeyCode::Insert => {
+            alt_prefix = false;
+            csi_tilde(2)
+        }
+        KeyCode::Delete => {
+            alt_prefix = false;
+            csi_tilde(3)
+        }
+        KeyCode::PageUp => {
+            alt_prefix = false;
+            csi_tilde(5)
+        }
+        KeyCode::PageDown => {
+            alt_prefix = false;
+            csi_tilde(6)
+        }
         KeyCode::F(n) => {
             alt_prefix = false;
             match n {
@@ -221,9 +239,7 @@ pub fn name(key: &KeyEvent) -> String {
     }
     match key.code {
         KeyCode::Char(' ') => out.push_str("Space"),
-        KeyCode::Char(c) if key.modifiers.contains(KeyModifiers::CONTROL) => {
-            out.push(c.to_ascii_uppercase())
-        }
+        KeyCode::Char(c) if key.modifiers.contains(KeyModifiers::CONTROL) => out.push(c.to_ascii_uppercase()),
         KeyCode::Char(c) => out.push(c),
         KeyCode::F(n) => out.push_str(&format!("F{n}")),
         other => out.push_str(&format!("{other:?}")),

@@ -5,16 +5,17 @@ use std::{
     time::{Duration, Instant},
 };
 
-use anthropic::{
-    types::beta::messages::{
-        BetaCacheControl, BetaEffortLevel, BetaFallbacksParam, BetaMessageParam, BetaOutputConfig, BetaTool,
-        BetaToolResultBlockParam, BetaToolUseBlock, MessageCreateParams,
-    },
+use anthropic::types::beta::messages::{
+    BetaCacheControl, BetaEffortLevel, BetaFallbacksParam, BetaMessageParam, BetaOutputConfig, BetaTool, BetaToolResultBlockParam,
+    BetaToolUseBlock, MessageCreateParams,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use tokio::sync::{mpsc::{UnboundedReceiver, UnboundedSender}, oneshot};
+use tokio::sync::{
+    mpsc::{UnboundedReceiver, UnboundedSender},
+    oneshot,
+};
 
 mod brain;
 mod design;
@@ -23,13 +24,18 @@ mod model;
 mod scene;
 mod words;
 
-use crate::{AppEvent, machine::{Keeper, Machine}, record::Recorder, sprite::Mood};
+use crate::{
+    AppEvent,
+    machine::{Keeper, Machine},
+    record::Recorder,
+    sprite::Mood,
+};
 use brain::{Brain, End, Saved};
-use design::{Design, design};
 pub use design::try_design;
+use design::{Design, design};
 use memory::{Ledger, PROGRESS, Progress, REMEMBER, Remember};
-use model::*;
 pub use model::model;
+use model::*;
 pub use scene::*;
 
 /// Why Jane is being shown the screen.
@@ -92,11 +98,7 @@ impl Observation {
             });
         }
         if !older.digest.is_empty() {
-            self.digest = if self.digest.is_empty() {
-                older.digest
-            } else {
-                format!("{}\n{}", older.digest, self.digest)
-            };
+            self.digest = if self.digest.is_empty() { older.digest } else { format!("{}\n{}", older.digest, self.digest) };
         }
     }
 }
@@ -230,10 +232,8 @@ fn log(line: &str) {
 }
 
 async fn world_exec(container: &str, command: &str) -> Result<String, String> {
-    let run = tokio::process::Command::new("docker")
-        .args(["exec", "-u", "root", container, "bash", "-lc", command])
-        .kill_on_drop(true)
-        .output();
+    let run =
+        tokio::process::Command::new("docker").args(["exec", "-u", "root", container, "bash", "-lc", command]).kill_on_drop(true).output();
     let output = match tokio::time::timeout(Duration::from_secs(15), run).await {
         Err(_) => return Err("timed out after 15 seconds".into()),
         Ok(Err(error)) => return Err(format!("could not run: {error}")),
@@ -290,7 +290,8 @@ async fn tool_output(ctx: &Ctx, name: &str, input: &serde_json::Value) -> Result
             }
             log(&format!("  suggest ({:?}): {command}", input.reason));
             let (reply, answer) = tokio::sync::oneshot::channel();
-            let event = AppEvent::Suggest { command, comment: input.comment, mood: input.mood, teaching: input.reason == Reason::Teaching, reply };
+            let event =
+                AppEvent::Suggest { command, comment: input.comment, mood: input.mood, teaching: input.reason == Reason::Teaching, reply };
             if tx.send(event).is_err() {
                 return Err("The game is closing.".into());
             }
@@ -302,7 +303,10 @@ async fn tool_output(ctx: &Ctx, name: &str, input: &serde_json::Value) -> Result
         "design" => {
             let input: Design = parse(input)?;
             if ctx.designing.swap(true, std::sync::atomic::Ordering::SeqCst) {
-                return Ok("A design is already being worked out. It will reach you as its own message when it is ready; carry on until then.".into());
+                return Ok(
+                    "A design is already being worked out. It will reach you as its own message when it is ready; carry on until then."
+                        .into(),
+                );
             }
             log("  design (started)");
             let ledger = ctx.ledger.clone();
@@ -375,11 +379,7 @@ pub fn describe(observation: &Observation) -> String {
         Some(news) => format!("{digest}Suggestion: {news}\n\n"),
         None => digest,
     };
-    let note = if observation.full_screen_program {
-        " (a full-screen program is open)"
-    } else {
-        ""
-    };
+    let note = if observation.full_screen_program { " (a full-screen program is open)" } else { "" };
     let head = match &observation.trigger {
         Trigger::SessionStart => {
             return format!(
@@ -549,7 +549,10 @@ pub async fn run(start: Start, mut observations: UnboundedReceiver<Observation>,
         // The player may have rewritten it, which is their right.
         let now = memory::page();
         if exact && now != page {
-            account.push_str(&format!("\n\n[Your page about the player has been changed since you wrote it. It now reads:]\n{}", now.as_deref().unwrap_or("(gone)")));
+            account.push_str(&format!(
+                "\n\n[Your page about the player has been changed since you wrote it. It now reads:]\n{}",
+                now.as_deref().unwrap_or("(gone)")
+            ));
         }
         log("the machine is back");
         record.event("returned", json!({ "text": account, "word_for_word": exact, "waiting": back.ready.is_some() }));
@@ -560,41 +563,45 @@ pub async fn run(start: Start, mut observations: UnboundedReceiver<Observation>,
     let undelivered = |designs: &UnboundedReceiver<_>| ctx.designing.load(std::sync::atomic::Ordering::SeqCst) || !designs.is_empty();
     let in_a_turn = loop {
         // A turn starts with something the player did, or with a design coming back.
-        let text = if let Some(account) = due.take() { account } else { tokio::select! {
-            biased;
-            _ = &mut stop => break false,
-            observation = observations.recv() => {
-                let Some(mut observation) = observation else { break false };
-                // If the player ran several commands while Jane was busy, only the latest screen matters.
-                let mut merged = 1;
-                while let Ok(mut newer) = observations.try_recv() {
-                    newer.absorb(observation);
-                    observation = newer;
-                    merged += 1;
+        let text = if let Some(account) = due.take() {
+            account
+        } else {
+            tokio::select! {
+                biased;
+                _ = &mut stop => break false,
+                observation = observations.recv() => {
+                    let Some(mut observation) = observation else { break false };
+                    // If the player ran several commands while Jane was busy, only the latest screen matters.
+                    let mut merged = 1;
+                    while let Ok(mut newer) = observations.try_recv() {
+                        newer.absorb(observation);
+                        observation = newer;
+                        merged += 1;
+                    }
+                    log("observation");
+                    // A design arriving later leaves this as it is: the player has done nothing new.
+                    *ctx.look.lock().expect("no panic while held") = Look {
+                        stalled: matches!(observation.trigger, Trigger::Stall { .. }),
+                        failures: observation.failures,
+                    };
+                    let text = describe(&observation);
+                    record.event(
+                        "observation_sent",
+                        json!({ "trigger": observation.trigger.name(), "merged": merged, "text": text }),
+                    );
+                    text
                 }
-                log("observation");
-                // A design arriving later leaves this as it is: the player has done nothing new.
-                *ctx.look.lock().expect("no panic while held") = Look {
-                    stalled: matches!(observation.trigger, Trigger::Stall { .. }),
-                    failures: observation.failures,
-                };
-                let text = describe(&observation);
-                record.event(
-                    "observation_sent",
-                    json!({ "trigger": observation.trigger.name(), "merged": merged, "text": text }),
-                );
-                text
+                Some(design) = designs_ready.recv() => {
+                    log("design arrived");
+                    let text = match design {
+                        Ok(design) => format!("[The design you asked for is ready. The player has seen none of this. Build it when the moment is right, changing what no longer fits, and tell `progress` when it has started.]\n\n{design}"),
+                        Err(problem) => format!("[The design you asked for did not arrive: {problem}]"),
+                    };
+                    record.event("design_delivered", json!({ "text": text }));
+                    text
+                }
             }
-            Some(design) = designs_ready.recv() => {
-                log("design arrived");
-                let text = match design {
-                    Ok(design) => format!("[The design you asked for is ready. The player has seen none of this. Build it when the moment is right, changing what no longer fits, and tell `progress` when it has started.]\n\n{design}"),
-                    Err(problem) => format!("[The design you asked for did not arrive: {problem}]"),
-                };
-                record.event("design_delivered", json!({ "text": text }));
-                text
-            }
-        } };
+        };
         let _ = tx.send(AppEvent::JaneThinking(true));
         let end = tokio::select! {
             // In this order, so that what she was to be told is in the conversation in any case.

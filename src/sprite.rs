@@ -15,7 +15,7 @@ use ratatui::{
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-use crate::sprites::{mix, Form, Image, Rgb, SpriteSet};
+use crate::sprites::{Form, Image, Rgb, SpriteSet, mix};
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, JsonSchema, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -29,8 +29,7 @@ pub enum Mood {
 }
 
 impl Mood {
-    pub const ALL: [Mood; 5] =
-        [Mood::Neutral, Mood::Curious, Mood::Amused, Mood::Smug, Mood::Alarmed];
+    pub const ALL: [Mood; 5] = [Mood::Neutral, Mood::Curious, Mood::Amused, Mood::Smug, Mood::Alarmed];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -282,10 +281,10 @@ pub fn bubble_size(lines: &[Line]) -> (u16, u16) {
 pub fn draw_bubble(buf: &mut Buffer, clip: Rect, (x, y): (u16, u16), lines: &[Line], shown: usize, tint: Rgb, tail: Option<Tail>) {
     let (bw, bh) = bubble_size(lines);
     let mut put = |cx: u16, cy: u16, paint: &dyn Fn(&mut Cell)| {
-        if clip.contains((cx, cy).into()) {
-            if let Some(cell) = buf.cell_mut((cx, cy)) {
-                paint(cell);
-            }
+        if clip.contains((cx, cy).into())
+            && let Some(cell) = buf.cell_mut((cx, cy))
+        {
+            paint(cell);
         }
     };
     let solid = |cell: &mut Cell| {
@@ -340,6 +339,7 @@ pub fn draw_bubble(buf: &mut Buffer, clip: Rect, (x, y): (u16, u16), lines: &[Li
             });
         }
     }
+    #[allow(clippy::type_complexity)] // The type of `put` above, written out this once.
     let wedge = |near: u16, mid: u16, far: u16, glyphs: (char, char), row: u16, put: &mut dyn FnMut(u16, u16, &dyn Fn(&mut Cell))| {
         put(near, y + 1 + row, &solid);
         put(mid, y + 1 + row, &|cell| ink_over(cell, glyphs.0, BUBBLE_FILL));
@@ -426,7 +426,7 @@ impl Avatar {
 
     /// Rows down from her top to the row her eyes are on.
     fn eye_row(&self) -> u16 {
-        self.form().face.as_ref().map_or(0, |(_, _, y)| (y + 1) / 2)
+        self.form().face.as_ref().map_or(0, |(_, _, y)| y.div_ceil(2))
     }
 
     fn set_form(&mut self, form: usize) {
@@ -611,10 +611,7 @@ impl Avatar {
         // Other spots sit on whole rows, so a sidestep doesn't leave her straddling text.
         let mut spots: Vec<f32> = (0..=max_y as u16).step_by(2).map(f32::from).collect();
         spots.sort_by_key(|y| (*y - primary.1).abs() as i32);
-        let spot = [primary.0, max_x]
-            .into_iter()
-            .flat_map(|x| spots.iter().map(move |y| (x, *y)))
-            .find(|spot| clear(*spot));
+        let spot = [primary.0, max_x].into_iter().flat_map(|x| spots.iter().map(move |y| (x, *y))).find(|spot| clear(*spot));
         // With text everywhere she covers some, but never the line being typed.
         let beside = || [primary.1].into_iter().chain(spots.iter().copied()).find(|y| !rows_at(*y, h).contains(&cursor_row));
         self.home = Some(spot.or_else(|| beside().map(|y| (primary.0, y))).unwrap_or(primary));
@@ -628,7 +625,7 @@ impl Avatar {
         if self.state == State::Hidden {
             return;
         }
-        if self.home.is_none() || (self.state == State::Idle && self.tick % HOME_CHECK_TICKS == 0) {
+        if self.home.is_none() || (self.state == State::Idle && self.tick.is_multiple_of(HOME_CHECK_TICKS)) {
             self.choose_home(area, cursor_row, occupied);
         }
 
@@ -761,7 +758,7 @@ impl Avatar {
             // Three pixels that light one at a time beside her head.
             let lit = (self.tick / 5 % 4) as usize;
             let dim = mix(tint, (0, 0, 0), 0.55);
-            let px = (0..5).map(|i| (i % 2 == 0).then(|| if i / 2 < lit { tint } else { dim })).collect();
+            let px = (0..5).map(|i| (i % 2 == 0).then_some(if i / 2 < lit { tint } else { dim })).collect();
             let dots = Image::solid(5, 1, px);
             let left = if x0 + w + 6 <= area.right() { x0 as i32 + w as i32 + 1 } else { x0 as i32 - 6 };
             draw_image(buf, area, &dots, left, py0 + 2);

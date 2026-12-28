@@ -3,7 +3,7 @@ a list of moments in order, the transcript as text, and the numbers for play.py'
 
 It works on any run folder, simulated or real, and on recordings from older builds: every event
 kind that a build may lack (challenge, handover, remember, a suggestion's reason) is optional."""
-import bisect, json, os, re
+import bisect, json, os, re, statistics
 
 QUESTION = {"what", "whats", "what's", "how", "why", "who", "whos", "who's", "where", "when", "which", "can", "could", "do",
             "does", "did", "is", "are", "am", "should", "would", "will"}
@@ -22,8 +22,8 @@ def read_events(run):
 
 ESCAPES = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]|\x1b[()*+].|\x1b[ -/]*[0-~]")
 
-def plain(text):
-    """Terminal output as the text it leaves on screen, one line at a time: enough for a shell
+def rows(text):
+    """Terminal output as the lines it leaves on screen, one at a time: enough for a shell
     (backspaces, redrawn lines), not for programs that move about the screen."""
     lines, line, at = [], [], 0
     pos = 0
@@ -51,7 +51,10 @@ def plain(text):
             if at > len(line): line += [" "] * (at - len(line))
             line[at:at + 1] = [c]; at += 1
     lines.append("".join(line))
-    return "\n".join(l.rstrip() for l in lines).strip("\n")
+    return lines
+
+def plain(text):
+    return "\n".join(l.rstrip() for l in rows(text)).strip("\n")
 
 class Cast:
     """screen.cast as one string that can be cut by time."""
@@ -327,3 +330,68 @@ def numbers(play):
     n["trouble"] = sorted({m["text"][:120] for m in trouble})
     n["handovers"], n["remembered"], n["designs"] = len(of("handover")), len(of("remember")), len(of("design"))
     return n
+
+# ---- How it was typed ---------------------------------------------------------------------
+
+def notches(events):
+    """The Up and Down keys that were a notch of the mouse wheel, by id: a terminal sends several
+    for one notch, at the same instant. A key held down repeats some 20 ms apart or slower."""
+    keys, found = [e for e in events if e["type"] == "key"], set()
+    for a, b in zip(keys, keys[1:]):
+        if a.get("name") == b.get("name") and a.get("name") in ("Up", "Down") and b["t"] - a["t"] < 0.005: found |= {id(a), id(b)}
+    return found
+
+def typing(run):
+    """How the player's hands worked, counted over the keys pressed at the shell prompt: not those
+    that went to a running program, not the ones the game keeps for itself (paging back, and the
+    Tab that takes a suggestion), and not the mouse wheel. Counts and times only, never what was typed."""
+    n = {"runs": 1, "keys": 0, "commands": 0, "failed": 0, "erased": [], "tabs": 0, "history": 0, "cleared": 0, "lines": [], "gaps": []}
+    prompt, running, last, line, erasing = False, False, None, 0, 0
+    events = read_events(run)
+    wheel = notches(events)
+    for e in events:
+        kind = e["type"]
+        if kind == "command_start": prompt, running, last = False, True, None; n["commands"] += 1
+        elif kind == "prompt_status":
+            # The prompt also comes back after an empty line, and then repeats the old status.
+            n["failed"] += running and e.get("exit") not in (0, None)
+            prompt, running, last, line = True, False, None, 0
+        if kind != "key" or not prompt or e.get("note") or id(e) in wheel: continue
+        name = e.get("name", "")
+        n["keys"] += 1; line += 1
+        if name == "Backspace": erasing += 1
+        elif erasing: n["erased"].append(erasing); erasing = 0
+        n["tabs"] += name == "Tab"
+        n["history"] += name in ("Up", "Down")
+        n["cleared"] += name in ("Ctrl+U", "Ctrl+C") and line > 1
+        # Time between keys of one line. Longer than three seconds is thinking, not typing.
+        if last is not None and e["t"] - last < 3: n["gaps"].append((e["t"] - last) * 1000)
+        last = e["t"]
+        if name == "Enter":
+            if line > 1: n["lines"].append(line)
+            last, line = None, 0
+    if erasing: n["erased"].append(erasing)
+    return n
+
+def hands(runs):
+    """The table's column for these recordings: [(title, value as text)]."""
+    n = {}
+    for one in map(typing, runs):
+        for key, value in one.items(): n[key] = n[key] + value if key in n else value
+    def share(a, b, form): return form.format(a / b) if b else "-"
+    gaps = sorted(n["gaps"])
+    even = len(gaps) > 1
+    return [
+        ("recordings", str(n["runs"])), ("commands", str(n["commands"])), ("keys at the prompt", str(n["keys"])),
+        ("erasures per 100 keys", share(100 * sum(n["erased"]), n["keys"], "{:.1f}")),
+        ("erased at a time", share(sum(n["erased"]), len(n["erased"]), "{:.1f}")),
+        ("Tab per command", share(n["tabs"], n["commands"], "{:.2f}")),
+        ("Up or Down per command", share(n["history"], n["commands"], "{:.2f}")),
+        ("lines cleared per 100 commands", share(100 * n["cleared"], n["commands"], "{:.1f}")),
+        ("keys per command", share(n["keys"], n["commands"], "{:.0f}")),
+        ("  median line", f"{statistics.median(n['lines']):.0f}" if n["lines"] else "-"),
+        ("commands that fail", share(n["failed"], n["commands"], "{:.0%}")),
+        ("time between keys, ms: median", f"{statistics.median(gaps):.0f}" if gaps else "-"),
+        ("  one in ten is longer than", f"{gaps[int(0.9 * (len(gaps) - 1))]:.0f}" if gaps else "-"),
+        ("  unevenness (sd / mean)", share(statistics.pstdev(gaps), statistics.mean(gaps), "{:.2f}") if even else "-"),
+    ]

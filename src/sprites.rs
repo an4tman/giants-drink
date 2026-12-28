@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{Context, Result, anyhow, bail};
 
 pub const EMBEDDED: &str = include_str!("../assets/jane.sprites");
 const LOCAL_FILE: &str = "assets/jane.sprites";
@@ -358,13 +358,13 @@ pub fn parse(text: &str) -> Result<SpriteSet> {
                 match tokens[..] {
                     ["ticks", n] => form.ticks = n.parse::<u64>().ok().filter(|n| *n > 0).with_context(at)?,
                     ["opacity", n] => form.opacity = percent(n).with_context(|| format!("{}: opacity is 0 to 100", at()))?,
-                    ["scanlines", n] => {
-                        form.scanlines = Some(percent(n).with_context(|| format!("{}: scanlines is 0 to 100", at()))?)
-                    }
+                    ["scanlines", n] => form.scanlines = Some(percent(n).with_context(|| format!("{}: scanlines is 0 to 100", at()))?),
                     ["face", set, x, y] => {
-                        let (x, y) = x.parse().ok().zip(y.parse().ok()).with_context(|| {
-                            format!("{}: expected 'face set x y' with pixel numbers", at())
-                        })?;
+                        let (x, y) = x
+                            .parse()
+                            .ok()
+                            .zip(y.parse().ok())
+                            .with_context(|| format!("{}: expected 'face set x y' with pixel numbers", at()))?;
                         form.face = Some((set.to_string(), x, y));
                     }
                     _ if line == "---" => form.frames.push(RawGrid::default()),
@@ -416,9 +416,8 @@ pub fn parse(text: &str) -> Result<SpriteSet> {
         if let Some((set, x, y)) = &raw.face {
             for mood in MOODS {
                 let patch = faces.get(&(set.clone(), mood.to_string()));
-                let patch = patch.ok_or_else(|| {
-                    anyhow!("line {}: form '{}' wears face set '{set}', which has no '{mood}'", raw.line, raw.name)
-                })?;
+                let patch =
+                    patch.ok_or_else(|| anyhow!("line {}: form '{}' wears face set '{set}', which has no '{mood}'", raw.line, raw.name))?;
                 if x + patch.width > width || y + patch.height > height {
                     bail!("line {}: face '{set} {mood}' does not fit inside form '{}' at {x},{y}", raw.line, raw.name);
                 }

@@ -55,13 +55,21 @@ pub(super) struct Saved {
     notice: Option<String>,
 }
 
+#[allow(clippy::large_enum_variant)] // One is made at a time, to be written or read and then dropped.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "form", rename_all = "lowercase")]
 enum SavedTalk {
     /// All that was sent to the API and all that came back, untouched. The model's thinking is
     /// bound to exactly this and no other beginning.
-    Exact { model: Value, system: Value, tools: Value, messages: Vec<Value> },
-    Written { text: String },
+    Exact {
+        model: Value,
+        system: Value,
+        tools: Value,
+        messages: Vec<Value>,
+    },
+    Written {
+        text: String,
+    },
 }
 
 pub(super) struct Brain {
@@ -125,7 +133,8 @@ impl Brain {
     pub(super) fn local(start: impl Fn() -> Result<Session, String> + Send + Sync + 'static) -> Self {
         // Started now to be ready for the first turn. If that fails, the turn tries again.
         let session = start().ok();
-        let local = Local { start: Box::new(start), session, transcript: String::new(), reply: Reply::default(), told: false, restarted: false };
+        let local =
+            Local { start: Box::new(start), session, transcript: String::new(), reply: Reply::default(), told: false, restarted: false };
         Self::new(Talk::Local(Box::new(local)), threshold())
     }
 
@@ -226,8 +235,7 @@ impl Brain {
             Err(_) if turn.steps > 0 => Some("a call to the model failed"),
             Err(_) => None,
         };
-        self.notice =
-            why.map(|why| format!("[Your last turn was cut short: {why}. What you had done by then stands.]"));
+        self.notice = why.map(|why| format!("[Your last turn was cut short: {why}. What you had done by then stands.]"));
         end
     }
 
@@ -372,9 +380,8 @@ impl Api {
             };
             self.replayed = false;
             let usage = &reply.usage;
-            turn.context = (usage.input_tokens
-                + usage.cache_read_input_tokens.unwrap_or(0)
-                + usage.cache_creation_input_tokens.unwrap_or(0)) as u64;
+            turn.context =
+                (usage.input_tokens + usage.cache_read_input_tokens.unwrap_or(0) + usage.cache_creation_input_tokens.unwrap_or(0)) as u64;
             turn.output_tokens += usage.output_tokens as u64;
             ctx.record.event(
                 "reply",
@@ -521,8 +528,8 @@ mod tests {
 
     use anthropic::{
         transport::mock::MockHttpClient,
-        types::shared::ErrorType,
         types::beta::messages::{BetaMessage, BetaToolUseBlockParam},
+        types::shared::ErrorType,
     };
     use serde_json::Value;
     use tokio::sync::mpsc::unbounded_channel;

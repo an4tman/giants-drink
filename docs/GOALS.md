@@ -19,8 +19,9 @@ something in front of you that is a little beyond you and worth the trouble.
    the longer it runs the stranger it may get.
 4. **Jane is a lovable companion.** Warm, funny, taunting, on the player's side. Someone they would
    miss.
-5. **What you do really happens.** The machine is real, so any solution that works is a solution.
-   Where the place stops being a real shell, its consequences stay real.
+5. **The place can become anything, and it answers to you.** It opens as a terminal you would recognise. From
+   there the designer may bend whatever it likes: commands, time, the screen, the rules, what kind of place it
+   is at all. What the player does always has consequences, and anything that works is a solution.
 6. **It earns its title.** Now and then there is a giant: something that cannot be won as it is put to
    you, and falls only when you refuse how it was put.
 7. **Yours to run.** The version installed on your own computer is free software and complete, for good.
@@ -52,9 +53,11 @@ State: ● met, ◐ partly, ○ not yet, ? not known. Thresholds are first guess
 | **4.3** | She can be trusted | J: a straight question gets a true answer | ◐ seen, not judged |
 | **4.4** | She answers when spoken to | S: within 10 s | ● |
 | **4.5** | She remembers | S: what mattered last visit is known this visit | ● |
-| **5.1** | The terminal feels real | T: typing is never held up; full-screen programs, resize and fast output behave | ● |
+| **5.1** | The place responds at once | T: typing is never held up; full-screen programs, resize and fast output behave | ● |
 | **5.2** | Solutions nobody planned count | S: she accepts them as wins | ● |
-| **5.3** | The machine is still there tomorrow | T | ● |
+| **5.3** | The place is still there tomorrow | T | ● |
+| **5.4** | The designer has a free hand | J: across 20 designs, many change how the place itself works, and not only what files are in it | ○ its prompt asks for "shell work" |
+| **5.5** | However strange it gets, the player can act and can leave | T, S: every session can be steered and quit at any moment | ● |
 | **6.1** | A giant cannot be won by its own rules | T: played by script before a player meets it | ◐ by hand |
 | **6.2** | A giant falls when it is really refused | T: stopped by script, it concedes | ◐ by hand |
 | **6.3** | No giant before the player is ready for it | S: beginner sessions contain none until play has shown enough | ○ |
@@ -62,6 +65,7 @@ State: ● met, ◐ partly, ○ not yet, ? not known. Thresholds are first guess
 | **7.2** | The local version needs nothing of ours to run | T: no server of this project is ever required | ● |
 | **7.3** | The player's computer is safe | T: the game's machines cannot reach it, nor the internet unless the player has turned that on | ◐ no network; sandbox not reviewed |
 | **7.4** | What it costs is known | T: the player can see what a session uses | ○ |
+| **7.5** | Others can help build it | T: every proposed change is checked by itself; S: an agent given only the repository makes an acceptable first contribution | ○ |
 
 ## How her character is tuned
 

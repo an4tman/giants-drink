@@ -1,5 +1,8 @@
 typing: 80-200
-slips: 0.01 0.15
+slips: 0.034 0.4 0.15
+tab: 0.2
+recall: 0.3
+clear: 0.04 BSpace
 pause: 2-9
 long: 0.10 28-80
 
