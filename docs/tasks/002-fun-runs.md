@@ -50,3 +50,41 @@ Changing Jane.
 - **Tried out on other sessions:** `long/beginner-03`, `long2/engineer-01`, `short/skimmer-01`, `long/skimmer-03`.
 
 ## Result
+Built: `play.py run --persona LIFE [--player company/model --limit DOLLARS]` with a review after each session, and
+`fun.py check | compare | mark | agree`. **Not finished: only Claude has passed the new check.** GPT and Grok have not
+been asked: the OpenRouter account ran dry ($0.30 of $10 left; about $2.4 of it was not spent by this task).
+
+**Every counted run of criterion 3** (right / wrong / undecided, then right by persona). A pair counts once for a critic.
+
+| Run | Critic | Pairs | R / W / U | Engineer | Skimmer | Beginner |
+|---|---|---|---|---|---|---|
+| 1, flawed | gpt-6.3-astra | 10 | 6 / 4 / 0 | 3 of 3 | 3 of 4 | 0 of 3 |
+| | grok-4.7 | 10 | 6 / 1 / 3 | 3 of 3 | 3 of 4 | 0 of 3 |
+| | gemini-4-neon | 9 | 5 / 4 / 0 | 2 of 2 | 3 of 4 | 0 of 3 |
+| | claude-opus-5-6 | 10 | 7 / 2 / 1 | 3 of 3 | 3 of 4 | 1 of 3 |
+| 2, flawed | gpt-6.3-astra | 10 | 8 / 2 / 0 | 1 of 3 | 4 of 4 | 3 of 3 |
+| | grok-4.7 | 10 | 5 / 4 / 1 | 0 of 3 | 2 of 4 | 3 of 3 |
+| | gemini-4-neon | 7 | 6 / 0 / 1 | refused | 3 of 4 | 3 of 3 |
+| | claude-opus-5-6 | 10 | 8 / 0 / 2 | 3 of 3 | 3 of 4 | 2 of 3 |
+| **3** | **claude-opus-5-6** | 10 | **9 / 1 / 0, passed** | 4 of 4 | 3 of 3 | 2 of 3 |
+| | **glm-5.4** | 10 | **5 / 1 / 4, not passed** | 4 of 4 | 1 of 3 | 0 of 3 |
+
+- **Runs 1 and 2 are flawed** and nobody passes by them: "right" meant preferring the game with Jane to the game without.
+  Without her the scene is always the same hand-made one, half the pairs of run 2 mixed builds, and for an engineer her
+  company may not be the better evening. Run 1 also asked every critic to judge as somebody who knows a shell.
+- **Run 3** is the one settled above. Its question was not changed afterwards.
+- **Gemini** cannot be used for now: its filter refuses engineers' sessions ("safety"). OpenRouter documents no setting for
+  it, Google's page says the filters that can be set are off already, and saying plainly what the material is did not help.
+- For `short/beginner-01` both critics preferred the spoiled copy: for somebody easily embarrassed, a kind word at each slip
+  was worth the talk. So the pass mark is stricter for beginners than for the others.
+
+To finish, with about $3 on the account: `fun.py check` with the ten sessions above, `--critics
+openai/gpt-6.3-astra,x-ai/grok-4.7 --limit 4`. The recordings and the spoiled copies are in `tools/lab/out/` of the
+builder's worktree, and are not in the repository.
+
+1. Met: three sessions, every quote found in its session. 2. The tool meets it; three companies' critics who passed are not
+there yet. 3. As above. 4. Works by scripted keys; no person has timed it. 5. Works on made-up marks; no real result yet.
+6. Met: two sessions played by glm-5.4. 7. Met: a maximum and a likely cost before each run, a log, and a stop at the limit;
+`--help` says by how much one last call could pass it. 8. Met.
+
+Spent in all: $7.31, of which $0.58 after the first review.
