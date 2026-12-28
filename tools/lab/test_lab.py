@@ -111,6 +111,12 @@ class Player(Lab):
         self.assertEqual(play.ask_json("s", "t", model="acme/one"), {"ok": 1})
         self.assertEqual(self.sent[0][0]["model"], "acme/one")
 
+    def test_a_refusal_is_not_asked_again(self):
+        openrouter.PURSE = openrouter.Purse(1)
+        self.reply = lambda body: (403, {"error": {"message": "blocked"}})
+        with self.assertRaises(RuntimeError): play.ask_json("s", "t", model="acme/one")
+        self.assertEqual(len(self.sent), 1)
+
     def test_such_a_player_needs_a_limit_and_a_key_and_ours_needs_neither(self):
         options = mock.Mock(player="acme/one", limit=None)
         with self.assertRaises(SystemExit): play.money(options)

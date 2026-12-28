@@ -76,6 +76,7 @@ def ask_json(system, text, **how):
             # The first object counts: a player sometimes thinks again after it, and writes another.
             return json.JSONDecoder().raw_decode(answer, max(answer.find("{"), 0))[0]
         except ValueError: problem = "an answer that is not JSON: " + answer[:200]
+        except openrouter.Refused: raise
         except RuntimeError as error: problem = str(error); rest(5 * (attempt + 1))
     raise RuntimeError(problem)
 
