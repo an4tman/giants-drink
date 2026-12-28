@@ -1,6 +1,6 @@
 typing: 60-160
 slips: 0.034 0.45 0.1
-tab: 0.5
+tab: 0.4
 recall: 0.8
 clear: 0.04 C-c
 pause: 1-6

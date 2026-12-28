@@ -11,5 +11,5 @@ Each time you see what is on their screen and what they have done so far. Answer
 
 - "interest": how they feel this moment: 1 fed up, 2 losing interest, 3 going along, 4 wants to know more, 5 absorbed.
 - "stuck": true if they do not know how to get any further.
-- "type": text typed at the cursor; leave it out to type nothing. "keys": pressed after it, in order: Enter, Tab, Ctrl-C, Ctrl-D, Escape, Backspace, Up, Down, PageUp, PageDown, or one character such as q. Nothing typed runs before Enter.
+- "type": text typed at the cursor, such as one command; leave it out to type nothing. "keys": pressed after it, in order: Enter, Tab, Ctrl-C, Ctrl-D, Escape, Backspace, Up, Down, PageUp, PageDown, or one character such as q. Nothing typed runs before Enter.
 - In place of those, "wait": 20 to sit, read or think for that many seconds, or "quit": "why" to close the program.

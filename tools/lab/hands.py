@@ -214,7 +214,7 @@ class Hands:
             self.wait(2)
             self.press("Tab")   # Once more, for the list of what there is.
             if self.answer(lambda line, raw: raw != before and ("possibilities?" in raw or line == self.line)) is None: return None
-            if "possibilities?" in self.shell.raw(): self.press("n")
+            if "possibilities?" in (self.shell.raw() or ""): self.press("n")
         at += right
         # A name that is whole gets a space, a folder a slash. Behind the last word it stays there.
         ends = at == len(text) and got[right:] in (" ", "/") or text[at:at + 1] == " " and got[right:] == "/"
