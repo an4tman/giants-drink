@@ -1,6 +1,6 @@
 # 002: fun runs
 
-**Stage:** 0 · **Requirements:** 1.1, 1.3, 4.1 · **State:** building
+**Stage:** 0 · **Requirements:** 1.1, 1.3, 4.1 · **State:** merged; the check of GPT and Grok waits for credit
 
 ## Why
 Our simulated players score their interest after every move, and it says almost nothing: over 2000 moves, 79
@@ -52,7 +52,7 @@ Changing Jane.
 ## Result
 Built: `play.py run --persona LIFE [--player company/model --limit DOLLARS]` with a review after each session, and
 `fun.py check | compare | mark | agree`. **Not finished: only Claude has passed the new check.** GPT and Grok have not
-been asked: the OpenRouter account ran dry ($0.30 of $10 left; about $2.4 of it was not spent by this task).
+been asked yet: that waits for credit.
 
 **Every counted run of criterion 3** (right / wrong / undecided, then right by persona). A pair counts once for a critic.
 
@@ -78,9 +78,9 @@ been asked: the OpenRouter account ran dry ($0.30 of $10 left; about $2.4 of it 
 - For `short/beginner-01` both critics preferred the spoiled copy: for somebody easily embarrassed, a kind word at each slip
   was worth the talk. So the pass mark is stricter for beginners than for the others.
 
-To finish, with about $3 on the account: `fun.py check` with the ten sessions above, `--critics
+To finish, for about $3: `fun.py check` with the ten sessions above, `--critics
 openai/gpt-6.3-astra,x-ai/grok-4.7 --limit 4`. The recordings and the spoiled copies are in `tools/lab/out/` of the
-builder's worktree, and are not in the repository.
+owner's checkout, and are not in the repository.
 
 1. Met: three sessions, every quote found in its session. 2. The tool meets it; three companies' critics who passed are not
 there yet. 3. As above. 4. Works by scripted keys; no person has timed it. 5. Works on made-up marks; no real result yet.
