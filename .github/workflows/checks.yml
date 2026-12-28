@@ -10,20 +10,18 @@ on:
 permissions:
   contents: read
 
-# A newer version of a proposal takes the place of the run before. Pushes are all run to the end: each is
-# compared with the one before it alone, so a run cut short would leave its change unchecked.
+# A newer version of a proposal takes the place of the run before. Pushes are all run to the end.
 concurrency:
   group: checks-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 env:
-  # Kept still, because a newer clippy may find new things to say about old code.
-  RUSTUP_TOOLCHAIN: 1.100.1
   CARGO_INCREMENTAL: 0
   CARGO_TERM_COLOR: always
 
 jobs:
-  # Decides which checks are needed: a change to documents alone skips the heavy ones. In doubt, all.
+  # Decides which checks are needed. A proposal that touches documents alone skips the heavy ones. A push never does:
+  # the one before it may have been broken, and then its head still is.
   choose:
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -32,15 +30,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
+          fetch-depth: 2
           persist-credentials: false
       - id: choose
-        env:
-          # A proposal is checked out as merged, so what it is merged into is the first parent.
-          BEFORE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
+        # A proposal is checked out as merged, so what it is merged into is the first parent.
         run: |
           checks='["format", "python", "dependencies", "lint", "test", "build", "machine"]'
-          if files=$(git diff --name-only --no-renames "$BEFORE" HEAD); then
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && files=$(git diff --name-only --no-renames HEAD^1 HEAD); then
             echo "$files"
             if ! grep -qvE '^docs/|^\.claude/agents/|^[^/]+\.md$|^LICENSE$' <<<"$files"; then
               checks='["format", "python", "dependencies"]'
@@ -68,10 +64,8 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             target
-          key: ${{ matrix.check }}-${{ runner.os }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('Cargo.lock', 'tools/check.sh') }}
-          restore-keys: ${{ matrix.check }}-${{ runner.os }}-${{ env.RUSTUP_TOOLCHAIN }}-
-      - if: matrix.check != 'machine' && matrix.check != 'python'
-        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --no-self-update --profile minimal --component clippy,rustfmt
+          key: ${{ matrix.check }}-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'tools/check.sh') }}
+          restore-keys: ${{ matrix.check }}-${{ runner.os }}-
       - run: tools/check.sh ${{ matrix.check }}
 
   # One name that stands for all of the above, whichever were needed: the one to require before a merge.

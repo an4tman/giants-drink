@@ -4,41 +4,79 @@
 #   tools/check.sh              all of them, and at the end which failed
 #   tools/check.sh NAME...      only these: format lint test build machine python dependencies
 #
-# `machine` needs docker. `python` and `dependencies` each fetch one program into target/check-tools the first time.
+# `machine` needs docker. `python` takes two minutes. What the checks lack is fetched the first time: ruff, cargo-deny and
+# Pillow into target/check-tools, and with rustup the Rust below, beside the one that `cargo run` goes on using.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 ALL="format lint test build machine python dependencies"
 
-check_format() { cargo fmt --check; }
-check_lint() { cargo clippy --locked --all-targets -- -D warnings; }
-check_test() { cargo test --locked; }
-check_build() { cargo build --locked --release; }
+# The Rust that the checks use, here and on GitHub. Kept still, because a newer clippy may find new things to say about
+# old code. Not in a rust-toolchain.toml: that would have everybody who only wants to play download it too.
+RUST=1.100.0
+
+rust() {
+    case "$(rustc --version 2>/dev/null)" in "rustc $RUST "*) return ;; esac
+    if ! command -v rustup >/dev/null; then
+        echo "This is $(rustc --version) and GitHub checks with $RUST, which may see things differently."
+        return
+    fi
+    rustup toolchain install "$RUST" --no-self-update --profile minimal --component clippy,rustfmt
+    export RUSTUP_TOOLCHAIN=$RUST
+}
+
+check_format() { rust; cargo fmt --check; }
+check_lint() { rust; cargo clippy --locked --all-targets -- -D warnings; }
+check_test() { rust; cargo test --locked; }
+check_build() { rust; cargo build --locked --release; }
 
 # Both images build, and in each the player gets to a shell the game can work with.
 check_machine() {
+    for file in world/*/etc/profile.d/outpost.sh world/*/usr/local/lib/outpost/rc world/rootfs/usr/local/bin/*; do
+        bash -n "$file"
+    done
     name=giants-drink-check-$$
     trap 'docker rm -f $name; docker rmi -f $name:blank $name:stock || true' EXIT
     docker build --target blank -t "$name:blank" world
     docker build --target stock -t "$name:stock" world
     for image in blank stock; do
-        docker run -dt --name "$name" --network none -e OUTPOST_WAIT=1 "$name:$image"
+        docker run -dit --name "$name" --network none -e OUTPOST_WAIT=1 "$name:$image"
         docker exec -u root "$name" touch /run/outpost-ready
-        # The prompt, with the mark that the game finds it by (OSC 133). Docker's log holds back a line that has not
-        # ended, as a prompt has not, so one is ended here.
-        prompt=
-        for _ in $(seq 50); do
-            docker exec "$name" sh -c 'echo >/proc/1/fd/1'
-            if docker logs "$name" | grep $'\033]133;B' >/dev/null; then prompt=yes; break; fi
-            sleep 0.2
-        done
-        if [ -z "$prompt" ]; then echo "$image: no prompt after ten seconds"; exit 1; fi
         # What the game uses inside: a list of what is running, and words to begin a scene from.
-        docker exec -u root "$name" perl -e "$(cat src/running.pl)" | grep bash >/dev/null
+        soon "$image: its shell does not start" running_bash
         docker exec "$name" test -s /usr/share/dict/words
+        docker exec -u root "$name" visudo -c
+        if [ $image = stock ]; then
+            # Its own rc has nobody log in, by way of sudo and the session script. who(1) is the scene's own too.
+            docker exec "$name" perl -c /usr/local/lib/outpost/session
+            soon "stock: nobody is not logged in, so its rc, sudoers, session or who is at fault" nobody_is_in
+        fi
+        # A command typed at the terminal, the way the game gets to a kept machine. Every mark that src/digest.rs reads
+        # (OSC 133) has to come back, in order and with the exit status.
+        printf 'false\nexit\n' | timeout 20 script -qec "docker attach $name" /dev/null >/dev/null || true
+        marks=$(docker logs "$name" | grep -ao $'\033]133;[A-D][;0-9]*' | tr -d '\033\n' || true)
+        case "$marks" in
+            *']133;A]133;B]133;C]133;D;1'*) ;;
+            *) echo "$image: the marks around a command that failed are not A, B, C and D;1 but $marks"; exit 1 ;;
+        esac
+        if docker logs "$name" | grep -a 'outpost.*: line [0-9]'; then echo "$image: a script failed at login"; exit 1; fi
         docker rm -f "$name"
-        echo "$image: starts, and gets to a prompt"
+        echo "$image: starts, and answers as the game expects"
     done
+}
+running_bash() { docker exec -u root "$name" perl -e "$(cat src/running.pl)" | tr '\0\037' '  ' | grep 'bash -l'; }
+nobody_is_in() { docker exec "$name" who | grep '^nobody '; }
+
+# soon COMPLAINT COMMAND...: tries for five seconds.
+soon() {
+    complaint=$1
+    shift
+    for _ in $(seq 50); do
+        if "$@" >/dev/null; then return; fi
+        sleep 0.1
+    done
+    echo "$complaint"
+    exit 1
 }
 
 # Mistakes only, no matters of style. An unused import (F401) does no harm. Syntax newer than Python 3.12, which
@@ -51,6 +89,18 @@ check_python() {
     for file in tools/lab/*.py; do
         PYTHONPATH=tools/lab python3 -B -c "import $(basename "$file" .py)"
     done
+    # The picture maker draws a block and a letter.
+    if ! python3 -c "import PIL" 2>/dev/null; then
+        export PYTHONPATH=target/check-tools/pillow
+        [ -d "$PYTHONPATH" ] || python3 -m pip install --quiet --target "$PYTHONPATH" --only-binary :all: --require-hashes \
+            -r tools/check-pillow.txt
+    fi
+    part=$(mktemp -d)
+    printf '2 1\nffffff 000000 - \342\226\200\nffffff 000000 b A\n' >"$part/a.cells"
+    python3 -B tools/cells_to_png.py "$part/a.cells"
+    rm -r "$part"
+    # Needs a real bash and time to type in, but no docker, tmux or model.
+    python3 -B tools/lab/test_hands.py
 }
 
 # Known vulnerabilities, licences that do not fit ours, and sources other than crates.io. The rules are in deny.toml.
