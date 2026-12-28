@@ -129,6 +129,10 @@ She acts as root in the container through `docker exec`; the player never sees t
   plays sessions (more builds or `--env` settings under more labels); `report NAME,OTHER` puts their
   numbers side by side, `judge NAME,OTHER` has blind judges read and score the transcripts, and
   `show SESSION` prints one, also of a real run folder. It uses the `claude` tool, never the paid API.
+- `tools/lab/hands.py` is how those players type: slips and going back for them, an uneven beat, Tab, Up, a line
+  begun again; the persona file says how much of each. `play.py hands WHAT...` counts the same things in any
+  recordings, side by side, without showing what was typed. `python3 tools/lab/test_hands.py` tests both,
+  against a real bash and without a model.
 - `giants-drink try scene|ahead|lines` prints what the models write (a scene with its candidates, or
   the loading lines) without starting a game; `try design PLAYER STATE [EVENTS.jsonl]` does the same for
   a design, as if the challenges recorded in that run's `events.jsonl` had come before it.

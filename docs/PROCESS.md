@@ -26,7 +26,8 @@ simulated players see only the screen; the judges see only recordings.
 5. **Play**, if the change can be felt by a player. The playtester gets two builds, before and after, under
    neutral names. A change to tools or documents skips this and says so.
 6. **Decide.** The orchestrator opens the evidence itself: at least one recording or raw output for every claim that
-   the decision rests on. Then it merges, sends back, or drops the task.
+   the decision rests on. Running the builder's own tool again shows only that it repeats itself; for a number that
+   matters, look at the raw data it was made from. Then it merges, sends back, or drops the task.
 7. **Record** the result in the task file, failures included, and update the state column in GOALS.md.
 
 **Two tries.** If a task misses its criteria twice, stop, go back to the last good version and rethink the
