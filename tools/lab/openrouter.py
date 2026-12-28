@@ -17,6 +17,9 @@ BEYOND = {"x-ai/": 3}
 class OverLimit(Exception):
     """Not a RuntimeError: asking again does not help."""
 
+class Refused(RuntimeError):
+    """The same question would get the same non-answer, and cost as much again."""
+
 class Same(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *_): return None  # The key goes to nobody else.
 
@@ -81,7 +84,7 @@ class Purse:
 PURSE = None  # Set by a program that was given a limit.
 
 def ask(system, text, model, effort="low", timeout=120, answer=ANSWER):
-    """One question. Raises RuntimeError when there is no answer to be had, OverLimit when it may not be asked."""
+    """One question. Raises RuntimeError when there is no answer to be had (Refused: nor will there be), OverLimit when it may not be asked."""
     if PURSE is None: raise OverLimit(f"{model} costs money and no limit was given")
     try: key = open(KEY).read().strip()
     except OSError: raise OverLimit(f"{model} needs an OpenRouter key in {KEY}") from None
@@ -103,7 +106,7 @@ def ask(system, text, model, effort="low", timeout=120, answer=ANSWER):
     except (OSError, http.client.HTTPException) as error: raise RuntimeError(f"{model}: {type(error).__name__}") from None
     finally: PURSE.pay(held, cost, about)
     if status == 402: raise OverLimit("the OpenRouter key has no credit left")
-    if problem or status != 200: raise RuntimeError(f"{model}: {status} {str((problem or {}).get('message'))[:200]}")
+    if problem or status != 200: raise (Refused if status in (400, 401, 403, 404) else RuntimeError)(f"{model}: {status} {str((problem or {}).get('message'))[:200]}")
     choice = said["choices"][0]
-    if not choice["message"].get("content"): raise RuntimeError(f"{model}: an empty answer ({choice.get('finish_reason')})")
+    if not choice["message"].get("content"): raise (Refused if choice.get("finish_reason") == "length" else RuntimeError)(f"{model}: an empty answer ({choice.get('finish_reason')})")
     return choice["message"]["content"]

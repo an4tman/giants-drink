@@ -122,6 +122,15 @@ She acts as root in the container through `docker exec`; the player never sees t
   plays sessions (more builds or `--env` settings under more labels); `report NAME,OTHER` puts their
   numbers side by side, `judge NAME,OTHER` has blind judges read and score the transcripts, and
   `show SESSION` prints one, also of a real run folder. It uses the `claude` tool, never the paid API.
+  After a session the player, in character, writes a short review of it. `tools/lab/lives/` has personas with
+  a life, for fun runs; `--player company/model --limit DOLLARS` has another company's model play.
+- `tools/lab/fun.py` asks critics, models of several companies (`tools/lab/critics.json`), which of two
+  sessions they would rather have played: `check` finds out who can tell the game from the same game without
+  her, `compare` puts two builds side by side, `mark` lets a person mark the moments of a session they played
+  and `agree` says how often each critic agrees with them. Other companies' models are reached through
+  OpenRouter (`tools/lab/openrouter.py`): the key is in `~/.config/giants-drink/openrouter.key`, a run stops at
+  its `--limit`, and what was spent is in `tools/lab/out/play/spent.jsonl`. Without a key the rest works.
+- `python3 tools/lab/test_lab.py` tests these tools, without a model or the network.
 - `giants-drink try scene|ahead|lines` prints what the models write (a scene with its candidates, or
   the loading lines) without starting a game; `try design PLAYER STATE [EVENTS.jsonl]` does the same for
   a design, as if the challenges recorded in that run's `events.jsonl` had come before it.
