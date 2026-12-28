@@ -84,20 +84,20 @@ class Personas(unittest.TestCase):
 class Shell:
     """A real bash in a folder of its own, recorded as the game records it (src/record.rs): with the
     prompt marks of world/Dockerfile, and written out when nothing has happened for half a second."""
-    RC = """PS1='\\[\\e]133;A\\a\\]$ \\[\\e]133;B\\a\\]'; PS0='\\e]133;C\\a'; HISTCONTROL=ignoreboth; HISTFILE=
+    RC = """PS1='\\[\\e]133;A\\a\\]'"$BEFORE"'$ \\[\\e]133;B\\a\\]'; PS0='\\e]133;C\\a'; HISTCONTROL=ignoreboth; HISTFILE=
 PROMPT_COMMAND='printf "\\e]133;D;%s\\a" "$?"; history 1 >> "$RAN"'
 """
-    def __init__(self, folder):
+    def __init__(self, folder, wide=120, prompt=""):
         self.run, self.ran = folder, f"{folder}/ran"
         home = f"{folder}/home"
         os.makedirs(f"{home}/harbour")
         for name in ("storyline.txt", "lanternA.txt", "lanternB.txt", "harbour/ledger.txt"): Path(home, name).touch()
-        for name in ("rc", "ran", "screen.cast", "events.jsonl"): Path(folder, name).write_text(self.RC if name == "rc" else "")
+        for name in ("rc", "ran", "screen.cast", "events.jsonl"): Path(folder, name).write_text({"rc": self.RC, "screen.cast": json.dumps({"version": 2, "width": wide}) + "\n"}.get(name, ""))
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             os.chdir(home)
-            os.execvpe("bash", ["bash", "--noprofile", "--rcfile", f"{folder}/rc"], {"PATH": os.environ["PATH"], "TERM": "xterm-256color", "RAN": self.ran, "INPUTRC": "/dev/null"})
-        fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", 36, 120, 0, 0))
+            os.execvpe("bash", ["bash", "--noprofile", "--rcfile", f"{folder}/rc"], {"PATH": os.environ["PATH"], "TERM": "xterm-256color", "RAN": self.ran, "BEFORE": prompt, "INPUTRC": "/dev/null"})
+        fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", 36, wide, 0, 0))
         self.keys, self.held, self.lock = [], [], threading.Lock()
         self.thread = threading.Thread(target=self.record, daemon=True); self.thread.start()
         time.sleep(0.8)
@@ -158,6 +158,25 @@ class CommandLine(unittest.TestCase):
         for name in ("lanternA.txt", "lanternB.txt", "missing-file.txt"):  # Two alike, and one that is not there.
             self.arrives(hand, f"ls {name}")
 
+    def test_a_line_that_would_wrap_is_typed_without_tab_or_up(self):
+        self.shell.close()
+        os.mkdir(f"{self.folder.name}/narrow")
+        self.shell = Shell(f"{self.folder.name}/narrow", 80, "player@outpost:~")   # Room for 60 letters.
+        hand = self.hands(tab=[1], recall=[1])
+        text = "ls -l storyline.txt harbour/ledger.txt lanternA.txt storyline.txt"
+        for line in (text, text, "cat " + "x" * 30 + "; cat storyline.txt"):
+            self.shell.keys.clear()
+            hand.type(line)
+            self.assertNotIn("C-u", self.shell.keys)
+            self.assertIn("Tab", self.shell.keys)   # Early in the line there is room.
+            self.assertNotIn("Up", self.shell.keys)
+            self.assertEqual(self.shell.enter().rstrip(), line)
+
+    def test_a_wide_screen_has_room_for_tab(self):
+        hand = self.hands(tab=[1])
+        self.arrives(hand, "echo " + "x" * 80 + "; cat storyline.txt")
+        self.assertIn("Tab", self.shell.keys)
+
     def test_up_fetches_what_was_typed_before(self):
         hand = self.hands(recall=[1], typing=[[60, 150]])
         for text in ("cat storyline.txt | head -20", "ls", "ls"): self.arrives(hand, text)
@@ -198,6 +217,13 @@ class Counting(unittest.TestCase):
         self.assertEqual({k: n[k] for k in ("keys", "commands", "failed", "erased", "tabs", "history", "lines")},
                          {"keys": 10, "commands": 1, "failed": 1, "erased": [2], "tabs": 1, "history": 1, "lines": [8]})
         self.assertEqual([round(g) for g in n["gaps"]], [100, 100, 100, 100, 200, 200, 100])
+
+    def test_the_mouse_wheel_is_not_typing(self):
+        start = {"t": 0, "type": "prompt_status", "exit": 0}
+        typed = [key(1, "l"), key(1.2, "s"), key(3, "Up"), key(3.4, "Up"), key(3.425, "Up"), key(3.45, "Up"), key(5, "Down")]
+        wheel = [key(2 + k // 3 * 0.016 + k % 3 * 0.0005, "Down") for k in range(9)] + [key(6 + k * 0.001, "Up") for k in range(3)]
+        self.assertEqual(self.table(start, *sorted(typed + wheel, key=lambda e: e["t"])), self.table(start, *typed))
+        self.assertEqual(self.table(start, *typed)["history"], 5)
 
     def test_the_table_never_shows_what_was_typed(self):
         with tempfile.TemporaryDirectory() as folder:

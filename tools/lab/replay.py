@@ -312,20 +312,30 @@ def numbers(play):
 
 # ---- How it was typed ---------------------------------------------------------------------
 
+def notches(events):
+    """The Up and Down keys that were a notch of the mouse wheel, by id: a terminal sends several
+    for one notch, at the same instant. A key held down repeats some 20 ms apart or slower."""
+    keys, found = [e for e in events if e["type"] == "key"], set()
+    for a, b in zip(keys, keys[1:]):
+        if a.get("name") == b.get("name") and a.get("name") in ("Up", "Down") and b["t"] - a["t"] < 0.005: found |= {id(a), id(b)}
+    return found
+
 def typing(run):
     """How the player's hands worked, counted over the keys pressed at the shell prompt: not those
-    that went to a running program, and not the ones the game keeps for itself (paging back, and
-    the Tab that takes a suggestion). Counts and times only, never what was typed."""
+    that went to a running program, not the ones the game keeps for itself (paging back, and the
+    Tab that takes a suggestion), and not the mouse wheel. Counts and times only, never what was typed."""
     n = {"runs": 1, "keys": 0, "commands": 0, "failed": 0, "erased": [], "tabs": 0, "history": 0, "cleared": 0, "lines": [], "gaps": []}
     prompt, running, last, line, erasing = False, False, None, 0, 0
-    for e in read_events(run):
+    events = read_events(run)
+    wheel = notches(events)
+    for e in events:
         kind = e["type"]
         if kind == "command_start": prompt, running, last = False, True, None; n["commands"] += 1
         elif kind == "prompt_status":
             # The prompt also comes back after an empty line, and then repeats the old status.
             n["failed"] += running and e.get("exit") not in (0, None)
             prompt, running, last, line = True, False, None, 0
-        if kind != "key" or not prompt or e.get("note"): continue
+        if kind != "key" or not prompt or e.get("note") or id(e) in wheel: continue
         name = e.get("name", "")
         n["keys"] += 1; line += 1
         if name == "Backspace": erasing += 1

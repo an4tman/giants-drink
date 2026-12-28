@@ -19,13 +19,12 @@ import replay
 ROWS = ("qwertyuiop[", "asdfghjkl;'", "zxcvbnm,./", "1234567890-=")
 NEIGHBOURS = {c: row[max(0, k - 1):k] + row[k + 1:k + 2] for row in ROWS for k, c in enumerate(row)}
 
-LONG = 70   # A longer line may wrap, and what the shell writes then cannot be read here: no Tab, no Up.
-
 class CommandLine:
     """What stands on the shell's command line, read from the recording of the shell's output,
     where nothing is drawn over it. The game writes that out half a second after things go quiet."""
     def __init__(self, run):
         self.run, self.place, self.tail = run, 0, ""
+        self.wide, self.prompt = 80, ""
 
     def raw(self):
         """The shell's output since its last prompt, or None while a command runs."""
@@ -36,10 +35,20 @@ class CommandLine:
         self.place += whole
         for row in new[:whole].splitlines():
             row = json.loads(row)
-            if isinstance(row, list) and row[1] == "o": self.tail += row[2]
-        self.tail = self.tail[max(self.tail.rfind("\x1b]133;B"), 0):]
+            if isinstance(row, dict): self.wide = row["width"]
+            elif row[1] == "o": self.tail += row[2]
+            elif row[1] == "r": self.wide = int(row[2].split("x")[0])
+        at = self.tail.rfind("\x1b]133;B")
+        if at > 0:
+            self.prompt = on_line(self.tail[:at].rpartition("\x1b]133;A")[2].partition("\x07")[2])
+            self.tail = self.tail[at:]
         begun = re.match(r"\x1b\]133;B(?:\x07|\x1b\\)", self.tail)
         return self.tail[begun.end():] if begun and "\x1b]133;C" not in self.tail else None
+
+    def fits(self, length):
+        """Whether a line so long stays on one row of the screen. What the shell writes when a line
+        wraps cannot be read here, so then there is no Tab and no Up."""
+        return len(self.prompt) + length < self.wide - 1
 
     def written(self):
         """When the recording was last written to."""
@@ -196,7 +205,7 @@ class Hands:
         name = re.match(r"[\w.+~-]*", text[at:]).group(0)
         read = re.search(rf"(?<![\w.-]){re.escape(name)}(?![\w-])", self.seen)
         # People do it for names they saw on the screen, not for options, commands or words.
-        if len(name) < 5 or at + len(name) > LONG or name[0] == "-" or not read or re.search(r"(^|[;|&]) *$", text[:at]): return None
+        if len(name) < 5 or not self.shell.fits(len(self.line) + len(name)) or name[0] == "-" or not read or re.search(r"(^|[;|&]) *$", text[:at]): return None
         if text[:1] == "#" or text[:at].count("'") % 2 or text[:at].count('"') % 2: return None
         return at + random.randint(2, min(4, len(name) - 2)) if self.often("tab") else None
 
@@ -229,7 +238,7 @@ class Hands:
         ups = min(range(len(past)), key=lambda k: left(past[k]) + k, default=None)
         if ups is None or len(text) < 4 or left(past[ups]) + ups >= len(text) * 0.6: return 0
         old = past[ups]
-        if max(map(len, past[:ups + 1])) > LONG: return 0
+        if not self.shell.fits(max(map(len, past[:ups + 1]))): return 0
         for _ in range(ups + 1): self.press("Up"); self.wait(1.5)
         # Lines that ran nothing are in the shell's history too, so it may be further up.
         for _ in range(3):
