@@ -187,9 +187,14 @@ class Critics(Lab):
         self.pairs()
         self.reply = lambda body: '{"rather": 1, "why": ""}'
         self.cost = 0.05
-        self.assertIn("STOPPED AT THE LIMIT", self.check(limit=0.2))
+        self.assertRegex(self.check(limit=0.2), r"STOPPED, \d+ questions not answered.*the limit of")
         self.assertLessEqual(openrouter.PURSE.spent, 0.2)
         self.assertIsNone(self.known()["acme/one"])
+
+    def test_an_account_without_credit_is_told(self):
+        self.pairs()
+        self.reply = lambda body: (402, {"error": {"message": "insufficient credits"}})
+        self.assertRegex(self.check(), "STOPPED, 20 questions.*insufficient credits")
 
     def test_only_play_tells_the_two_apart(self):
         self.pairs(1)

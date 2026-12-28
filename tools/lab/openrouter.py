@@ -105,7 +105,9 @@ def ask(system, text, model, effort="low", timeout=120, answer=ANSWER):
         about |= {"end": status, "provider": said.get("provider"), "in": used.get("prompt_tokens"), "out": used.get("completion_tokens")}
     except (OSError, http.client.HTTPException) as error: raise RuntimeError(f"{model}: {type(error).__name__}") from None
     finally: PURSE.pay(held, cost, about)
-    if status == 402: raise OverLimit("the OpenRouter key has no credit left")
+    if status == 402:  # The account's credit, not our limit; calls under way at the same time count against it.
+        PURSE.empty = True
+        raise OverLimit(f"OpenRouter: {str((problem or {}).get('message'))[:200]}")
     if problem or status != 200: raise (Refused if status in (400, 401, 403, 404) else RuntimeError)(f"{model}: {status} {str((problem or {}).get('message'))[:200]}")
     choice = said["choices"][0]
     if not choice["message"].get("content"): raise (Refused if choice.get("finish_reason") == "length" else RuntimeError)(f"{model}: an empty answer ({choice.get('finish_reason')})")

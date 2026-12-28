@@ -28,6 +28,7 @@ import openrouter, play, replay
 HERE = os.path.dirname(os.path.abspath(__file__))
 CRITICS = f"{HERE}/critics.json"
 MARKS = ("liked", "disliked", "neither")
+JOBS = 2  # Questions at a time. OpenRouter sets credit aside for each, and refuses (402) when several are more than is left.
 PASS, PAIRS = 0.8, 10  # Right in 8 of 10 pairs, and no fewer than 10 of them.
 
 # ---- Whose session, and may it be read ----------------------------------------------------------
@@ -125,6 +126,7 @@ def ready(names, questions, limit):
 
 def answers(names, questions, good):
     """Every critic's answer to every question, as {(critic, number of the question): answer or None}."""
+    stopped = []
     def one(job):
         name, k = job
         system, text = questions[k]
@@ -132,7 +134,7 @@ def answers(names, questions, good):
         if os.path.exists(path): return job, json.load(open(path))
         for attempt in range(2):
             try: said = play.ask_json(system, text, effort="medium", timeout=400, model=name)
-            except openrouter.OverLimit: return job, None
+            except openrouter.OverLimit as error: stopped.append(str(error)); return job, None
             except RuntimeError as error: print(f"{name}: {error}", flush=True); return job, None
             if good(said):
                 os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -140,9 +142,9 @@ def answers(names, questions, good):
                 return job, said
         print(f"{name}: an answer that does not fit the question", flush=True)
         return job, None
-    with ThreadPoolExecutor(6) as pool: found = dict(pool.map(one, [(name, k) for name in names for k in range(len(questions))]))
+    with ThreadPoolExecutor(JOBS) as pool: found = dict(pool.map(one, [(name, k) for name in names for k in range(len(questions))]))
     if openrouter.PURSE:
-        if openrouter.PURSE.empty: print("STOPPED AT THE LIMIT: what follows is incomplete")
+        if stopped: print(f"STOPPED, {len(stopped)} questions not answered, what follows is incomplete: {stopped[0]}")
         print(openrouter.PURSE.told())
     return found
 
