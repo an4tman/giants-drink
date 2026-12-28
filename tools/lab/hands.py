@@ -55,7 +55,8 @@ class CommandLine:
 
 def on_line(raw):
     """The command line as text, given what the shell wrote after the prompt."""
-    return replay.rows(raw)[-1]
+    # Up to the cursor: letters may be erased by writing spaces over them.
+    return replay.rows(raw + "\x1b[K")[-1]
 
 def alike(a, b):
     """How many letters two texts begin with in common."""
@@ -65,13 +66,18 @@ class Hands:
     """`how` is the persona's settings, `press` takes a key by its tmux name or a character, `rest`
     seconds. `shell` is a CommandLine; without one there is no Tab, Up or clearing."""
     def __init__(self, how, press, rest, shell=None):
-        self.how, self.press, self.rest, self.shell = how, press, rest, shell
+        self.how, self.tap, self.rest, self.shell = how, press, rest, shell
         low, high = how["typing"][0]
         self.beat, self.sway = math.sqrt(low * high) / 1000, math.log(high / low) / 2.56
         self.line = ""   # What they have put on the line, slips and all.
         self.seen = ""   # What they have read: names in it can be finished with Tab.
+        self.pressed = 0  # When they last pressed a key.
 
     def often(self, habit): return random.random() < self.how.get(habit, [0])[0]
+
+    def press(self, key):
+        self.tap(key)
+        self.pressed = time.time()
 
     def wait(self, beats): self.rest(self.beat * beats * random.lognormvariate(0, self.sway))
 
@@ -106,7 +112,8 @@ class Hands:
         if after == " ": beats, think = 0.9, 0.08
         elif not after.isalnum(): beats, think = 1.9, 0.15
         self.wait(beats)
-        if random.random() < think: self.wait(random.uniform(4, 14))
+        # Who types slowly also stops more often to look for a key.
+        if random.random() < think * max(1, self.beat / 0.1): self.wait(random.uniform(4, 14))
 
     def put(self, letters):
         for c in letters:
@@ -176,11 +183,10 @@ class Hands:
     def answer(self, good):
         """Waits until the shell has answered the last key with what `good` accepts, given the line
         and the raw output. Returns the line, or None when that does not come."""
-        pressed = time.time()
-        while time.time() < pressed + 2.5:
+        while time.time() < self.pressed + 2.5:
             self.rest(0.1)
             # Anything written sooner may lack the last letters.
-            if self.shell.written() < pressed + 0.4: continue
+            if self.shell.written() < self.pressed + 0.4: continue
             raw = self.shell.raw()
             if raw is not None and good(on_line(raw), raw): return on_line(raw)
         return None
@@ -189,8 +195,8 @@ class Hands:
         """Where in the name that starts at `at` they will press Tab, or None."""
         name = re.match(r"[\w.+~-]*", text[at:]).group(0)
         read = re.search(rf"(?<![\w.-]){re.escape(name)}(?![\w-])", self.seen)
-        # People do it for names they saw on the screen, not for options or for words.
-        if len(name) < 5 or at + len(name) > LONG or name[0] == "-" or not read or not re.search(r"[ /]", text[:at].lstrip()): return None
+        # People do it for names they saw on the screen, not for options, commands or words.
+        if len(name) < 5 or at + len(name) > LONG or name[0] == "-" or not read or re.search(r"(^|[;|&]) *$", text[:at]): return None
         if text[:1] == "#" or text[:at].count("'") % 2 or text[:at].count('"') % 2: return None
         return at + random.randint(2, min(4, len(name) - 2)) if self.often("tab") else None
 

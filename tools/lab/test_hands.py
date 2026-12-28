@@ -144,6 +144,9 @@ class CommandLine(unittest.TestCase):
         hand.type(text)
         self.assertEqual(self.shell.enter().rstrip(), but or text)
 
+    def test_the_line_is_read_up_to_the_cursor(self):
+        self.assertEqual(hands.on_line("cat lxxx\b\b\b   \b\b\ban"), "cat lan")
+
     def test_tab_finishes_names(self):
         hand = self.hands(tab=[1])
         self.arrives(hand, "cat storyline.txt")
@@ -156,7 +159,7 @@ class CommandLine(unittest.TestCase):
             self.arrives(hand, f"ls {name}")
 
     def test_up_fetches_what_was_typed_before(self):
-        hand = self.hands(recall=[1])
+        hand = self.hands(recall=[1], typing=[[60, 150]])
         for text in ("cat storyline.txt | head -20", "ls", "ls"): self.arrives(hand, text)
         self.shell.keys.clear()
         self.arrives(hand, "cat storyline.txt | head -20")
