@@ -95,8 +95,7 @@ pub const WAKING: [&str; 10] = [
 ];
 
 /// How a finished line is signed off. Mostly plain, now and then less sure of itself.
-const VERDICTS: [&str; 12] =
-    ["ok", "ok", "ok", "ok", "ok", "ok", "ok", "done", "done", "fine", "ok, probably", "good enough"];
+const VERDICTS: [&str; 12] = ["ok", "ok", "ok", "ok", "ok", "ok", "ok", "done", "done", "fine", "ok, probably", "good enough"];
 
 fn rgb((r, g, b): Rgb) -> Color {
     Color::Rgb(r, g, b)
@@ -279,8 +278,7 @@ fn jewel(buf: &mut Buffer, area: Rect, millis: u64, centre: (f32, f32)) {
 
 /// The connection being made, a line at a time.
 fn connection(buf: &mut Buffer, area: Rect, millis: u64) {
-    const SCRIPT: [(u64, &str); 3] =
-        [(0, "Trying 0.0.0.0..."), (700, "Connected."), (1100, "Escape character is '^]'.")];
+    const SCRIPT: [(u64, &str); 3] = [(0, "Trying 0.0.0.0..."), (700, "Connected."), (1100, "Escape character is '^]'.")];
     for (row, (at, line)) in SCRIPT.iter().enumerate() {
         if millis >= *at {
             clear(buf, area, row as u16, line.len() as u16 + 2);
@@ -357,9 +355,7 @@ mod tests {
         let stock = stock_lines();
         let source = Some(Lines { starts: LOG_STARTS, lines: &stock });
         draw(&mut buf, area, Duration::from_millis(millis), 7, building.map(Duration::from_millis), source);
-        (0..height)
-            .map(|y| (0..width).map(|x| buf[(x, y)].symbol().to_string()).collect::<String>())
-            .collect()
+        (0..height).map(|y| (0..width).map(|x| buf[(x, y)].symbol().to_string()).collect::<String>()).collect()
     }
 
     fn stock_log(millis: u64, seed: u64, building: Option<u64>) -> Vec<Entry> {

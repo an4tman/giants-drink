@@ -81,8 +81,7 @@ pub fn absorb(line: &str, reply: &mut Reply) -> Option<Result<(), String>> {
             }
             let count = |name: &str| message["usage"][name].as_u64().unwrap_or(0);
             reply.output_tokens += count("output_tokens");
-            let context =
-                count("input_tokens") + count("cache_read_input_tokens") + count("cache_creation_input_tokens");
+            let context = count("input_tokens") + count("cache_read_input_tokens") + count("cache_creation_input_tokens");
             if context > 0 {
                 reply.context_tokens = context;
             }
@@ -209,18 +208,12 @@ impl Session {
     pub async fn turn(&mut self, text: &str, reply: &mut Reply) -> Result<(), Failure> {
         let died = |why: String| Failure { why, died: true };
         let message = json!({ "type": "user", "message": { "role": "user", "content": text } });
-        self.stdin
-            .write_all(format!("{message}\n").as_bytes())
-            .await
-            .map_err(|error| died(format!("`claude` has gone: {error}")))?;
+        self.stdin.write_all(format!("{message}\n").as_bytes()).await.map_err(|error| died(format!("`claude` has gone: {error}")))?;
         let started = Instant::now();
         loop {
             let line = tokio::time::timeout(Duration::from_secs(300), self.lines.next_line())
                 .await
-                .map_err(|_| Failure {
-                    why: format!("no answer from `claude` after {} s", started.elapsed().as_secs()),
-                    died: false,
-                })?
+                .map_err(|_| Failure { why: format!("no answer from `claude` after {} s", started.elapsed().as_secs()), died: false })?
                 .map_err(|error| died(error.to_string()))?
                 .ok_or_else(|| died("`claude` ended".into()))?;
             if let Some(end) = absorb(&line, reply) {
@@ -291,7 +284,9 @@ pub fn answer(message: &Value, tools: &[ToolSpec], call: &mut dyn FnMut(&str, &V
             json!({ "content": [{ "type": "text", "text": text }], "isError": is_error })
         }
         method => {
-            return Some(json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": format!("no such method: {method}") } }));
+            return Some(
+                json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": format!("no such method: {method}") } }),
+            );
         }
     };
     Some(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
@@ -371,11 +366,20 @@ mod tests {
         assert!(absorb(r#"{"type":"system","subtype":"init"}"#, &mut reply).is_none());
         assert!(absorb(r#"{"type":"assistant","message":{"model":"m","usage":{"input_tokens":3,"output_tokens":4},"content":[{"type":"text","text":"po"},{"type":"tool_use","name":"mcp__game__say","input":{"text":"hi"}}]}}"#, &mut reply).is_none());
         assert!(absorb(r#"{"type":"assistant","message":{"usage":{"input_tokens":2,"cache_read_input_tokens":10,"cache_creation_input_tokens":1,"output_tokens":2},"content":[{"type":"text","text":"ng"}]}}"#, &mut reply).is_none());
-        assert_eq!(absorb(r#"{"type":"result","subtype":"success","is_error":false,"stop_reason":"end_turn","usage":{"output_tokens":9}}"#, &mut reply), Some(Ok(())));
+        assert_eq!(
+            absorb(
+                r#"{"type":"result","subtype":"success","is_error":false,"stop_reason":"end_turn","usage":{"output_tokens":9}}"#,
+                &mut reply
+            ),
+            Some(Ok(()))
+        );
         assert_eq!((reply.text.as_str(), reply.output_tokens, reply.tool_calls.len()), ("pong", 9, 1));
         assert_eq!(reply.steps[1], "[You called `say` with {\"text\":\"hi\"}]");
         assert_eq!(reply.context_tokens, 13);
-        let failed = absorb(r#"{"type":"result","subtype":"error_during_execution","is_error":true,"result":"limit reached"}"#, &mut Reply::default());
+        let failed = absorb(
+            r#"{"type":"result","subtype":"error_during_execution","is_error":true,"result":"limit reached"}"#,
+            &mut Reply::default(),
+        );
         assert_eq!(failed, Some(Err("limit reached".to_string())));
         let mut long = Reply::default();
         assert_eq!(absorb(r#"{"type":"result","subtype":"error_max_turns","is_error":true}"#, &mut long), Some(Ok(())));

@@ -15,7 +15,10 @@ use std::{
 use serde::{Deserialize, Serialize};
 use tokio::process::Command;
 
-use crate::{jane::{Mind, Scene}, record::unix_now};
+use crate::{
+    jane::{Mind, Scene},
+    record::unix_now,
+};
 
 const FILE: &str = "machine.json";
 const LOCK: &str = "machine.lock";
@@ -105,7 +108,10 @@ impl Keeper {
                 Ok(machine) => (Some(machine), None),
                 Err(_) => {
                     std::fs::rename(dir.join(FILE), aside(dir))?;
-                    (None, Some(format!("The file about your machine could not be read and is now called {FILE}.old. This is a new machine.")))
+                    (
+                        None,
+                        Some(format!("The file about your machine could not be read and is now called {FILE}.old. This is a new machine.")),
+                    )
                 }
             },
         };
@@ -237,9 +243,7 @@ fn quietly(args: &[&str]) {
 pub async fn boot(container: &str) -> Option<String> {
     let script = format!("[ -x {BOOT_SCRIPT} ] || exit 99; cd /; {BOOT_SCRIPT} </dev/null >{BOOT_LOG} 2>&1; echo $?");
     match docker(&["exec", "-u", "root", container, "sh", "-c", &script], Duration::from_secs(15)).await {
-        Ok(output) if output.status.success() => {
-            Some(format!("ended with status {}", String::from_utf8_lossy(&output.stdout).trim()))
-        }
+        Ok(output) if output.status.success() => Some(format!("ended with status {}", String::from_utf8_lossy(&output.stdout).trim())),
         Ok(_) => None,
         Err(_) => Some("had not ended after 15 seconds".into()),
     }
@@ -323,7 +327,10 @@ pub fn lost<'a>(before: &'a [Process], now: &[Process]) -> Vec<&'a Process> {
 /// What Jane is told after a start. `now` is what the boot script brought back; `waiting` says
 /// that the player is held up until she is done.
 pub fn account(machine: &Machine, booted: Option<&str>, now: &[Process], waiting: bool) -> String {
-    let mut text = format!("[The player left {}, and the machine was switched off. They are back and it has been started again", ago(unix_now().saturating_sub(machine.left)));
+    let mut text = format!(
+        "[The player left {}, and the machine was switched off. They are back and it has been started again",
+        ago(unix_now().saturating_sub(machine.left))
+    );
     text.push_str(if waiting { "; they cannot see it until you end this turn." } else { "." });
     text.push_str(" Its files are as they were; no process survived.");
     if let Some(how) = booted {
@@ -485,7 +492,13 @@ mod tests {
     fn a_missing_container_is_told_from_a_docker_that_does_not_answer() {
         assert_eq!(trouble("error: no such object: x", Trouble::NoDocker), Trouble::Gone);
         assert_eq!(trouble("Error response from daemon: No such container: x\nfailed", Trouble::WillNotStart), Trouble::Gone);
-        assert!(matches!(trouble("OCI runtime create failed: exec: rc: no such file or directory", Trouble::WillNotStart), Trouble::WillNotStart(_)));
-        assert_eq!(trouble("Cannot connect to the Docker daemon", Trouble::NoDocker), Trouble::NoDocker("Cannot connect to the Docker daemon".into()));
+        assert!(matches!(
+            trouble("OCI runtime create failed: exec: rc: no such file or directory", Trouble::WillNotStart),
+            Trouble::WillNotStart(_)
+        ));
+        assert_eq!(
+            trouble("Cannot connect to the Docker daemon", Trouble::NoDocker),
+            Trouble::NoDocker("Cannot connect to the Docker daemon".into())
+        );
     }
 }

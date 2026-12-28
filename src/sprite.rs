@@ -15,7 +15,7 @@ use ratatui::{
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-use crate::sprites::{mix, Form, Image, Rgb, SpriteSet};
+use crate::sprites::{Form, Image, Rgb, SpriteSet, mix};
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, JsonSchema, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -29,8 +29,7 @@ pub enum Mood {
 }
 
 impl Mood {
-    pub const ALL: [Mood; 5] =
-        [Mood::Neutral, Mood::Curious, Mood::Amused, Mood::Smug, Mood::Alarmed];
+    pub const ALL: [Mood; 5] = [Mood::Neutral, Mood::Curious, Mood::Amused, Mood::Smug, Mood::Alarmed];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -611,10 +610,7 @@ impl Avatar {
         // Other spots sit on whole rows, so a sidestep doesn't leave her straddling text.
         let mut spots: Vec<f32> = (0..=max_y as u16).step_by(2).map(f32::from).collect();
         spots.sort_by_key(|y| (*y - primary.1).abs() as i32);
-        let spot = [primary.0, max_x]
-            .into_iter()
-            .flat_map(|x| spots.iter().map(move |y| (x, *y)))
-            .find(|spot| clear(*spot));
+        let spot = [primary.0, max_x].into_iter().flat_map(|x| spots.iter().map(move |y| (x, *y))).find(|spot| clear(*spot));
         // With text everywhere she covers some, but never the line being typed.
         let beside = || [primary.1].into_iter().chain(spots.iter().copied()).find(|y| !rows_at(*y, h).contains(&cursor_row));
         self.home = Some(spot.or_else(|| beside().map(|y| (primary.0, y))).unwrap_or(primary));

@@ -5,19 +5,15 @@ use std::{io::Write, time::Duration};
 /// A number from `low` to `high`, both included, different each time it is asked for.
 pub(super) fn roll(low: usize, high: usize) -> usize {
     static ROLLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos() as usize)
-        .unwrap_or(0);
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as usize).unwrap_or(0);
     let turn = ROLLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let mixed = (nanos / 1000) ^ (std::process::id() as usize).wrapping_mul(2_654_435_761) ^ turn.wrapping_mul(40_503);
     low + mixed % (high - low + 1)
 }
 
 pub(super) fn blank_image() -> String {
-    std::env::var("GIANTS_DRINK_BLANK_IMAGE").unwrap_or_else(|_| {
-        format!("{}:blank", std::env::var("GIANTS_DRINK_IMAGE").unwrap_or_else(|_| "giants-drink-world".into()))
-    })
+    std::env::var("GIANTS_DRINK_BLANK_IMAGE")
+        .unwrap_or_else(|_| format!("{}:blank", std::env::var("GIANTS_DRINK_IMAGE").unwrap_or_else(|_| "giants-drink-world".into())))
 }
 
 /// The words of a dictionary listing that are plain enough to hand to a writer.

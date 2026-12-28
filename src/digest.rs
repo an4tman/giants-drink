@@ -18,7 +18,11 @@ pub enum Mark {
     PromptStart,
     /// The prompt has been drawn; typing starts here. `scrolled` is how many rows the main
     /// screen had scrolled at the time, so the position can be followed as the screen moves.
-    PromptEnd { row: u16, col: u16, scrolled: usize },
+    PromptEnd {
+        row: u16,
+        col: u16,
+        scrolled: usize,
+    },
     /// A command line was accepted and is about to run; its text as echoed on the screen.
     CommandStart(Option<String>),
     /// Bash is about to draw a prompt; the last command's exit status.
@@ -71,9 +75,7 @@ impl vt100::Callbacks for Marks {
                 });
                 Mark::CommandStart(text)
             }
-            b"D" => Mark::Finished(
-                rest.first().and_then(|s| std::str::from_utf8(s).ok()).and_then(|s| s.parse().ok()),
-            ),
+            b"D" => Mark::Finished(rest.first().and_then(|s| std::str::from_utf8(s).ok()).and_then(|s| s.parse().ok())),
             _ => return,
         };
         self.found.push(mark);
@@ -428,9 +430,7 @@ impl Tracker {
                         parts.push(exit_text(command.exit));
                     }
                 }
-                None if !command.reported_finish => {
-                    parts.push(format!("still running ({}s)", secs(command.entered, now)))
-                }
+                None if !command.reported_finish => parts.push(format!("still running ({}s)", secs(command.entered, now))),
                 None => {}
             }
             if let Some(s) = command.since_previous {
@@ -513,18 +513,8 @@ mod tests {
     #[test]
     fn marks_are_found_even_when_split_and_never_drawn() {
         let mut p = parser(5);
-        let marks = feed(
-            &mut p,
-            &[b"\x1b]133;D;1", b"27\x07\x1b]13", b"3;A\x07player@outpost:~$ \x1b]133;", b"B\x07"],
-        );
-        assert_eq!(
-            marks,
-            [
-                Mark::Finished(Some(127)),
-                Mark::PromptStart,
-                Mark::PromptEnd { row: 0, col: 18, scrolled: 0 }
-            ]
-        );
+        let marks = feed(&mut p, &[b"\x1b]133;D;1", b"27\x07\x1b]13", b"3;A\x07player@outpost:~$ \x1b]133;", b"B\x07"]);
+        assert_eq!(marks, [Mark::Finished(Some(127)), Mark::PromptStart, Mark::PromptEnd { row: 0, col: 18, scrolled: 0 }]);
         assert_eq!(p.screen().contents(), "player@outpost:~$ ");
         // Other OSCs and odd 133 forms are ignored.
         let marks = feed(&mut p, &[b"\x1b]133;D\x07\x1b]7;file://x\x07\x1b]133;Z\x07"]);
@@ -621,10 +611,7 @@ mod tests {
         tr.on_key(KeyKind::Enter, true, false, at(19.5));
         tr.on_mark(Mark::CommandStart(Some("ls".into())), at(19.5));
         tr.on_mark(Mark::Finished(Some(0)), at(19.6));
-        assert_eq!(
-            tr.report(at(20.0)),
-            "- `ls`: exit 0 · 7s since previous command · 1s before first key, 0.5s typing · 1 erase"
-        );
+        assert_eq!(tr.report(at(20.0)), "- `ls`: exit 0 · 7s since previous command · 1s before first key, 0.5s typing · 1 erase");
     }
 
     #[test]
@@ -656,7 +643,10 @@ mod tests {
         tr.on_mark(Mark::CommandStart(Some("cat x".into())), at(9.0));
         assert!(tr.on_mark(Mark::Finished(Some(0)), at(9.0)));
         assert!(!tr.on_mark(Mark::Finished(Some(0)), at(9.5)), "a redrawn prompt");
-        assert_eq!(tr.report(at(10.0)), "- earlier `sleep 9` finished: exit 0 after 9s\n- `cat x`: exit 0 · 9s since previous command · no corrections");
+        assert_eq!(
+            tr.report(at(10.0)),
+            "- earlier `sleep 9` finished: exit 0 after 9s\n- `cat x`: exit 0 · 9s since previous command · no corrections"
+        );
     }
 
     #[test]
@@ -699,10 +689,7 @@ mod tests {
         assert_eq!(tr.typed(), 1);
         tr.on_key(KeyKind::Enter, true, false, at(2.0));
         tr.on_key(KeyKind::Enter, true, true, at(3.0));
-        assert_eq!(
-            tr.report(at(3.0)),
-            "- a command: 1s before first key, 1s typing · no corrections\n- 1 Enter on an empty line"
-        );
+        assert_eq!(tr.report(at(3.0)), "- a command: 1s before first key, 1s typing · no corrections\n- 1 Enter on an empty line");
         assert_eq!(tr.recent_failures(), 0);
     }
 

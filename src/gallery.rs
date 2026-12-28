@@ -16,8 +16,8 @@ use ratatui::{
 };
 
 use crate::{
-    sprite::{draw_image, Avatar, Mood},
-    sprites::{self, SpriteSet, MOODS, OVERLAYS},
+    sprite::{Avatar, Mood, draw_image},
+    sprites::{self, MOODS, OVERLAYS, SpriteSet},
 };
 
 pub const LINES: [&str; 6] = [
@@ -112,9 +112,22 @@ fn draw_sheet(buf: &mut Buffer, area: Rect, set: &SpriteSet, tick: u64, scroll: 
 
 fn resolve(color: Color, fallback: (u8, u8, u8)) -> (u8, u8, u8) {
     const BASE: [(u8, u8, u8); 16] = [
-        (0, 0, 0), (205, 49, 49), (13, 188, 121), (229, 229, 16), (59, 142, 234), (188, 63, 188),
-        (17, 168, 205), (229, 229, 229), (102, 102, 102), (241, 76, 76), (35, 209, 139),
-        (245, 245, 67), (59, 142, 234), (214, 112, 214), (41, 184, 219), (255, 255, 255),
+        (0, 0, 0),
+        (205, 49, 49),
+        (13, 188, 121),
+        (229, 229, 16),
+        (59, 142, 234),
+        (188, 63, 188),
+        (17, 168, 205),
+        (229, 229, 229),
+        (102, 102, 102),
+        (241, 76, 76),
+        (35, 209, 139),
+        (245, 245, 67),
+        (59, 142, 234),
+        (214, 112, 214),
+        (41, 184, 219),
+        (255, 255, 255),
     ];
     let index = match color {
         Color::Reset => return fallback,
@@ -305,7 +318,7 @@ pub async fn run(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sprite::{draw_bubble, wrap, Tail};
+    use crate::sprite::{Tail, draw_bubble, wrap};
 
     fn set() -> SpriteSet {
         // `GIANTS_DRINK_SPRITES` picks another file, so a candidate can be snapshotted too.
