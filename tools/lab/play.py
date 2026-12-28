@@ -14,6 +14,9 @@ and answers with what they type. It may get bored and leave.
       that page about the player. A label is one build with one set of --env.
   play.py report LABEL[,LABEL]    numbers from the recordings, side by side
   play.py judge LABEL[,LABEL] [--reps R]    blind judges read and score the transcripts
+  play.py hands WHAT...    how the typing went at the shell prompt, a column for each: a label, one
+      persona of it (LABEL/engineer), any folder with recordings in it, or a quoted pattern of
+      folders. Statistics only, never what was typed.
   play.py show SESSION [--public]   one session as text: LABEL/engineer-01, or any run folder
 
 report and judge also take a run folder in place of a label. Results: out/play/LABEL/.
@@ -24,7 +27,7 @@ cannot.
 import argparse, glob, hashlib, json, os, random, re, shutil, signal, statistics, subprocess, sys, tempfile, threading, time
 from concurrent.futures import ThreadPoolExecutor
 
-import replay
+import hands, replay
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = f"{HERE}/out/play"
@@ -83,7 +86,6 @@ BLOCKS = re.compile(r"[\u2580-\u259f]")
 KEYS = {"enter": "Enter", "return": "Enter", "tab": "Tab", "escape": "Escape", "esc": "Escape", "backspace": "BSpace", "delete": "DC",
         "space": "Space", "up": "Up", "down": "Down", "left": "Left", "right": "Right", "home": "Home", "end": "End",
         "pageup": "PPage", "pagedown": "NPage"}
-NEIGHBOURS = {c: row[max(0, k - 1):k] + row[k + 1:k + 2] for row in ("qwertyuiop", "asdfghjkl", "zxcvbnm", "1234567890") for k, c in enumerate(row)}
 
 def readable(raw):
     """The captured screen as text. Two things only colour shows are put into words: Jane's
@@ -132,19 +134,21 @@ def remove_kept(runs):
         if found: subprocess.run(["docker", "rm", "-f", found.group(1)], capture_output=True)
 
 def persona(name):
+    """players/NAME.txt: how their hands work (see hands.py) and how long they pause, then who they are."""
     head, text = open(f"{HERE}/players/{name}.txt", encoding="utf-8").read().split("\n\n", 1)
-    hands = {}
-    for line in head.splitlines():
-        key, value = line.split(":", 1)
-        hands[key] = [[float(n) for n in part.split("-")] for part in value.split()]
-    return hands, text.strip()
+    def value(part):
+        if re.fullmatch(r"[\d.]+-[\d.]+", part): return [float(n) for n in part.split("-")]
+        return float(part) if re.fullmatch(r"[\d.]+", part) else part
+    how = {key: [value(part) for part in rest.split()] for key, rest in (line.split(":", 1) for line in head.splitlines())}
+    return how, text.strip()
 
 class Session:
     """The game in a tmux server of its own, and the player at its keyboard."""
     def __init__(self, folder, binary, name, visit, options):
         self.folder, self.binary, self.name, self.visit, self.options = folder, binary, name, visit, options
         self.runs = os.path.join(os.path.dirname(folder), "runs")
-        self.hands, self.person = persona(name)
+        self.how, self.person = persona(name)
+        self.hands = None
         self.socket = f"gd-play-{os.getpid()}-{os.path.basename(os.path.dirname(folder))}-{visit}-{random.randrange(16**6):06x}"
         self.pid, self.run, self.zero = None, None, None
         self.steps, self.stuck_since, self.typed = [], None, 0
@@ -189,6 +193,7 @@ class Session:
                 self.run = f"{self.runs}/{new[0]}"
                 # The recording's clock starts as meta.json is written.
                 self.zero = os.stat(self.run + "/meta.json").st_mtime
+                self.hands = hands.Hands(self.how, self.press, rest, hands.CommandLine(self.run))
                 if any(e["type"] == "prompt_status" for e in replay.read_events(self.run)): return
             if self.over(): raise RuntimeError("the game ended at once: " + self.tmux("capture-pane", "-p").stdout.strip()[-300:])
             if time.time() - self.last_key > 300: raise RuntimeError("no prompt after 5 minutes")
@@ -229,22 +234,9 @@ class Session:
         """Types what the player decided on. Returns what was done, as the player would tell it."""
         did = []
         text = move.get("type")
-        low, high = self.hands["typing"][0]
         if isinstance(text, str) and text:
-            (slip,), (unseen,) = self.hands["slips"]
-            for c in text:
-                # A model does not mistype, and people do: now and then the finger lands on the
-                # key beside. Mostly they see it and go back. Jane reads such corrections too.
-                near = NEIGHBOURS.get(c.lower())
-                if near and random.random() < slip:
-                    self.press(random.choice(near))
-                    rest(random.uniform(low, high) / 1000)
-                    if random.random() < unseen: continue
-                    rest(random.uniform(2, 5) * high / 1000)
-                    self.press("BSpace")
-                    rest(random.uniform(low, high) / 1000)
-                self.press("Enter" if c == "\n" else "Tab" if c == "\t" else c)
-                rest(random.uniform(low, high) / 1000)
+            self.hands.seen = "\n".join(step["screen"] for step in self.steps[-6:])
+            self.hands.type(text)
             did.append(f"typed `{text}`")
         keys = move.get("keys") or []
         for key in [keys] if isinstance(keys, str) else keys:
@@ -252,7 +244,7 @@ class Session:
             control = re.fullmatch(r"(?:ctrl|control|c)[-+ ]?([a-z\\])|\^([a-z\\])", key, re.I) if len(key) > 1 else None
             name = "C-" + (control.group(1) or control.group(2)).lower() if control else key if len(key) == 1 else KEYS.get(re.sub(r"[ _-]", "", key.lower()))
             if not name: did.append(f"(no such key: {key})"); continue
-            rest(random.uniform(2, 5) * high / 1000)
+            self.hands.wait(random.uniform(1.5, 5))
             self.press(name)
             did.append(key)
         self.typed += bool(text) and "Enter" in did
@@ -285,11 +277,11 @@ class Session:
         seen = words("" if not self.steps else self.steps[-1]["screen"])
         rest(0.5)
         now = self.steady()
-        low, high = self.hands["pause"][0]
+        low, high = self.how["pause"][0]
         self.watch(min(12, len(now - seen) / 5) + random.uniform(low, high), now)
         # Now and then a person looks away or thinks for a good while, more so when stuck. Jane
         # is woken by that (GIANTS_DRINK_STALL_SHORT, _LONG), and what she does ends it.
-        chance, (low, high) = self.hands["long"][0][0], self.hands["long"][1]
+        chance, (low, high) = self.how["long"]
         if self.steps and random.random() < chance * (3 if self.stuck_since else 1):
             self.watch(random.uniform(low, high), words(self.screen()[0]))
 
@@ -569,6 +561,25 @@ def show(name, public):
     print(for_judging(s) if public else replay.transcript(s["play"], steps=s["steps"]))
     if not public and s["why"]: print(f"The player {s['end']}: {s['why']}")
 
+def recordings(what):
+    """Every run folder under a label, a persona of a label, a folder or a pattern of folders."""
+    for pattern in (os.path.expanduser(what), f"{OUT}/{what}", f"{OUT}/{what}-[0-9]*"):
+        found = {os.path.realpath(os.path.dirname(f)) for top in glob.glob(pattern) for f in glob.glob(f"{top}/**/events.jsonl", recursive=True)}
+        if found: return sorted(found)
+    sys.exit(f"no recordings in {what}")
+
+def hands_table(things):
+    columns = []
+    for what in things:
+        runs = recordings(what)
+        # A run with hardly a key in it was opened and closed, not played.
+        played = [run for run in runs if replay.typing(run)["keys"] >= 30]
+        if len(played) < len(runs): print(f"{what}: {len(runs) - len(played)} of {len(runs)} recordings left out, with fewer than 30 keys at the prompt")
+        if played: columns.append(("/".join(what.rstrip("/").split("/")[-2:])[-22:], replay.hands(played)))
+    if not columns: return
+    print(f"\n{'':34}" + "".join(f"{title:<24}" for title, _ in columns).rstrip())
+    for k, (title, _) in enumerate(columns[0][1]): print(f"{title:34}" + "".join(f"{rows[k][1]:<24}" for _, rows in columns).rstrip())
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -581,6 +592,7 @@ if __name__ == "__main__":
     p.add_argument("--scene"); p.add_argument("--page")
     for name in ("report", "judge"): commands.add_parser(name).add_argument("labels")
     commands.choices["judge"].add_argument("--reps", type=int, default=2)
+    commands.add_parser("hands").add_argument("what", nargs="+")
     p = commands.add_parser("show"); p.add_argument("session"); p.add_argument("--public", action="store_true", help="as a judge sees it")
     options = parser.parse_args()
     if options.command == "run":
@@ -589,4 +601,5 @@ if __name__ == "__main__":
         play_label(options)
     elif options.command == "report": report(options.labels)
     elif options.command == "judge": judge(options.labels, options.reps)
+    elif options.command == "hands": hands_table(options.what)
     else: show(options.session, options.public)
