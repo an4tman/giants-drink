@@ -1,6 +1,6 @@
 # 001: testers with human hands
 
-**Stage:** 0 · **Requirements:** every one checked by S · **State:** building
+**Stage:** 0 · **Requirements:** every one checked by S · **State:** done
 
 ## Why
 Jane reads how a command was typed: pauses, corrections, Tabs, history. Our simulated players type far more
