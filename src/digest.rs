@@ -406,15 +406,11 @@ impl Tracker {
                 None => "a command".to_string(),
             };
             if command.reported {
-                if !command.reported_finish {
-                    if let Some(done) = command.finished {
-                        command.reported_finish = true;
-                        lines.push(format!(
-                            "- earlier {text} finished: {} after {}s",
-                            exit_text(command.exit),
-                            secs(command.entered, done)
-                        ));
-                    }
+                if !command.reported_finish
+                    && let Some(done) = command.finished
+                {
+                    command.reported_finish = true;
+                    lines.push(format!("- earlier {text} finished: {} after {}s", exit_text(command.exit), secs(command.entered, done)));
                 }
                 continue;
             }

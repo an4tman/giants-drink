@@ -126,10 +126,10 @@ pub fn render(buf: &mut Buffer, area: Rect, selection: &Selection) {
     let ((_, first_row), (_, last_row)) = selection.ordered();
     for row in first_row..=last_row.min(area.height.saturating_sub(1)) {
         for column in 0..area.width {
-            if selection.contains(column, row) {
-                if let Some(cell) = buf.cell_mut((area.x + column, area.y + row)) {
-                    cell.modifier.toggle(Modifier::REVERSED);
-                }
+            if selection.contains(column, row)
+                && let Some(cell) = buf.cell_mut((area.x + column, area.y + row))
+            {
+                cell.modifier.toggle(Modifier::REVERSED);
             }
         }
     }

@@ -1102,14 +1102,15 @@ async fn run(terminal: &mut ratatui::DefaultTerminal, plan: Plan, sprites: sprit
                         select::render(frame.buffer_mut(), area, chosen);
                     }
                     // Out of character: a plain line across the top when the model cannot be reached.
-                    if let Some((line, since)) = &notice {
-                        if since.elapsed() < Duration::from_secs(20) && area.height > 0 {
-                            let style = ratatui::style::Style::default()
-                                .fg(ratatui::style::Color::Black)
-                                .bg(ratatui::style::Color::Yellow);
-                            let text = format!(" {line} ");
-                            frame.buffer_mut().set_stringn(0, 0, &text, area.width as usize, style);
-                        }
+                    if let Some((line, since)) = &notice
+                        && since.elapsed() < Duration::from_secs(20)
+                        && area.height > 0
+                    {
+                        let style = ratatui::style::Style::default()
+                            .fg(ratatui::style::Color::Black)
+                            .bg(ratatui::style::Color::Yellow);
+                        let text = format!(" {line} ");
+                        frame.buffer_mut().set_stringn(0, 0, &text, area.width as usize, style);
                     }
                     term::draw_scrolled(frame.buffer_mut(), area, back);
                     if let Some(row) = cursor_shown.filter(|_| !screen.hide_cursor()) {

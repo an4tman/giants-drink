@@ -55,6 +55,7 @@ pub(super) struct Saved {
     notice: Option<String>,
 }
 
+#[allow(clippy::large_enum_variant)] // One is made at a time, to be written or read and then dropped.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "form", rename_all = "lowercase")]
 enum SavedTalk {

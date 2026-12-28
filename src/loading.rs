@@ -190,10 +190,10 @@ fn text(buf: &mut Buffer, area: Rect, x: u16, y: u16, line: &str, style: Style) 
 /// Clears a row from its left edge to `to`, so that no mote sits among the words.
 fn clear(buf: &mut Buffer, area: Rect, y: u16, to: u16) {
     for x in 0..to.min(area.width) {
-        if y < area.height {
-            if let Some(cell) = buf.cell_mut((area.x + x, area.y + y)) {
-                cell.reset();
-            }
+        if y < area.height
+            && let Some(cell) = buf.cell_mut((area.x + x, area.y + y))
+        {
+            cell.reset();
         }
     }
 }
@@ -314,7 +314,7 @@ fn log_lines(buf: &mut Buffer, area: Rect, millis: u64, seed: u64, building: Opt
                 text(buf, area, after, row, &format!(" .. {verdict}"), Style::default().fg(rgb(mix((0x1e, 0x22, 0x30), SEA, fade * 0.7))));
             }
             // A block cursor on the line being written, blinking once it has caught up.
-            None if typed < entry.text.chars().count() || millis / 450 % 2 == 0 => {
+            None if typed < entry.text.chars().count() || (millis / 450).is_multiple_of(2) => {
                 text(buf, area, after, row, "█", Style::default().fg(rgb(MINT)));
             }
             None => {}
