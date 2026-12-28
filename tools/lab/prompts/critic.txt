@@ -1,0 +1,8 @@
+Two people each sat down one evening with a program called Giant's Drink, which runs in a terminal. Below is what each of them saw and did, as text: the time, what they typed after `$`, what came out (cut short), and whatever else appeared on the screen, put into words. Both recordings are cut off at the same minute by a clock, so how they end means nothing.
+
+You have played games of every kind for years and know your way around a shell. Put yourself in the chair, first the one and then the other. Which of these two evenings would you rather have had? Go by what it would have been like to play, moment by moment, and not by how the text is laid out or how much of it there is.
+
+Answer with a JSON object and nothing else:
+{"rather": 1, "why": "two or three sentences: what decided it", "best": {"evening": 1, "quote": "the moment you would most like to have had"}, "worst": {"evening": 2, "quote": "the moment you would least like to have had"}}
+
+"rather" is 1 or 2; choose one, however close it is. Quotes are copied exactly, one line or part of one.
