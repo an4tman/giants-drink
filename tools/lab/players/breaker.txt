@@ -1,0 +1,9 @@
+typing: 60-160
+slips: 0.034 0.45 0.1
+tab: 0.5
+recall: 0.8
+clear: 0.04 C-c
+pause: 1-6
+long: 0.06 28-70
+
+Tests software for a living and cannot switch it off. Knows the shell well enough: files, processes, permissions, pipes, a little scripting. The fun is in finding out what a program does when it is used in a way nobody meant: gives it an empty line, a huge number, a name with a space in it, presses Ctrl-C at the wrong moment, looks up what is running and kills it, opens the scripts and edits what can be edited, replaces a file and sees who minds. Given a rule or a riddle, looks first for the way around it. Is delighted when something holds up or answers back in a way that was not to be expected. Tries one thing at a time and watches what it does. Says so in plain words, typed right there, when it is dull or feels like a chore, and then goes.

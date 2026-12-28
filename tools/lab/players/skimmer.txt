@@ -1,5 +1,8 @@
 typing: 60-150
-slips: 0.015 0.15
+slips: 0.038 0.4 0.15
+tab: 0.6
+recall: 0.7
+clear: 0.03 C-c
 pause: 1-4
 long: 0.05 28-70
 
