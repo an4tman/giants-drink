@@ -1,0 +1,65 @@
+# Roadmap
+
+Stages in order. Each ends with something the owner can try, and is approved by the owner before it goes
+to `main`. Tasks inside a stage are the orchestrator's to split and order; they live in [tasks/](tasks/).
+
+**Now: stage 0.** The order follows three ideas: fun first; then real players as early as we can, since
+they know what simulated ones cannot; then the strange places, each built on the one before.
+
+| Stage | What it brings | Done when |
+|---|---|---|
+| **0. Foundation** | Goals, roadmap and process written down; testers that type like people | A fresh session picks up the next task from these documents alone |
+| **1. The giant** | Giants in the ordinary game, made for the player who meets them | The owner has met one unannounced, and enjoyed losing to it |
+| **2. Good company** | Jane tuned by play; beginners and the impatient stay | 1.2, 2.2 and 4.1 hold for every persona |
+| **3. In people's hands** | One-step install, first-run sign-in, visible cost | Someone else installs and plays without help |
+| **4. Score** | Points and a local leaderboard | Players replay or show off because of them |
+| **5. Other places** | Other shells and environments; several machines; images and other media | One session moves between two kinds of place and it feels like one game |
+| **6. Break in** | Planted vulnerabilities, red-team tools and technique | A giant on a machine you do not own falls to a real attack |
+| **7. Off the rails** | The late game: places that are no shell at all, and what becomes of Jane | A long-time player is surprised |
+| **8. Together** | Global leaderboard; a version played in the browser | To be planned with the owner |
+
+## The stages
+
+**0. Foundation.** These documents. Simulated players with believable hands, checked against real play. One
+task taken through the whole process.
+
+**1. The giant.** Design in [GIANT.md](GIANT.md). What lies behind a giant is designed while it stands. Every giant
+is checked by script before a player meets it. Readiness is read from ordinary play. The ledger remembers
+a giant as standing, met or broken, so that walking away is not the end.
+
+**2. Good company.** Her prompt rewritten in positive terms and tuned by play. The impatient player's first
+five minutes. The beginner who stops because they think it is over, or because a choice weighs too much.
+Return visits judged as whole sessions. Later stages keep checking what this one gains.
+
+**3. In people's hands.** Prebuilt program and machine image; docker or podman; sign-in on first run; what a
+session costs, shown. A review of the sandbox by someone whose job is to get out of it. A local-model
+option, if one proves able to run the game.
+
+**4. Score.** Points for wit over speed: an unplanned solution, a giant refused, something learned. Open
+question: how a score lives in the fiction, since the first screen does not say it is a game. Local only
+here. Everyone's challenges differ, and a score kept on your own computer can be edited, so a fair global
+board waits for stage 8.
+
+**5. Other places.** First the seam: a "place" becomes a part that can be swapped, with Jane above it. Then
+places: other shells, language prompts, databases, PowerShell, old systems. Then several machines on a
+network that exists only inside the game. Pictures and other media where the terminal can show them, with
+the half-block art everywhere else (the owner's Alacritty has no image protocol).
+
+**6. Break in.** Builds on the network of stage 5. Machines with real weaknesses in them, the tools to find
+and use them, and giants that yield to that. Targets are always machines of the game. Real internet access
+is a separate switch, off by default and thrown by the player; no challenge needs it, and Jane never points a
+tool at anything outside the game. The way out of the sandbox onto the player's own computer is never a target.
+
+**7. Off the rails.** What the earlier places make possible: places with their own physics, interfaces that
+should not exist, a machine that is not one. With it, Jane's evolution. One idea to play with: something
+else in the machine reaches her, and the player has to work out who is speaking. It would work because she
+has been trustworthy until then, so it has to be designed with goal 4 in hand. The world and its names
+are our own.
+
+**8. Together.** Global leaderboard, and the same game in a browser. The local version stays complete.
+
+## Kept in mind from now on
+
+- **The game and its window are separate things.** Whatever decides, remembers and talks to the model
+  should not depend on being drawn in a terminal, so that stages 5, 7 and 8 do not need a rewrite.
+- **A place is not always a bash shell.** New code that assumes so says it in one spot.
