@@ -92,6 +92,10 @@ class Money(Lab):
         self.assertEqual(openrouter.price("acme/one"), (0.000002, 0.00001))
         self.assertEqual(openrouter.price("acme/one", 5000), (0.000004, 0.00001))
 
+    def test_who_thinks_past_the_cap_is_reckoned_with(self):
+        openrouter.LISTED["x-ai/any"] = LISTED["acme/one"]
+        self.assertAlmostEqual(openrouter.most("x-ai/any", "", 1000) - openrouter.most("acme/one", "", 1000), 0.02)
+
     def test_asks_for_privacy_and_keeps_the_key_to_itself(self):
         openrouter.PURSE = openrouter.Purse(1)
         openrouter.ask("s", "t", "acme/one")
@@ -191,6 +195,12 @@ class Critics(Lab):
             self.assertEqual(one.count("\n$ ") + one.count("] $ "), two.count("\n$ ") + two.count("] $ "))  # As long as each other.
         for name in ("critic", "critic-moments"):
             with open(f"{fun.HERE}/prompts/{name}.txt") as file: self.assertNotRegex(file.read().lower(), "jane|character|voice|face|bubble")
+
+    def test_critics_are_told_who_played(self):
+        self.pairs(1)
+        self.reply = lambda body: '{"rather": 1, "why": ""}'
+        self.check()
+        self.assertIn(play.who("skimmer")[1], self.sent[0][0]["messages"][0]["content"])
 
     def test_answers_are_kept_and_the_cost_told_first(self):
         self.pairs(2)

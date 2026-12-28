@@ -116,10 +116,10 @@ def ready(names, questions, limit):
         new = [(system, text) for system, text in questions if not os.path.exists(kept(name, system, text))]
         try: cost = sum(openrouter.most(name, system + text) for system, text in new)
         except (RuntimeError, OSError) as error: sys.exit(str(error))
-        print(f"{name}: {len(new)} new questions, at most ${cost:.2f}")
+        print(f"{name}: {len(new)} new questions, at most ${cost:.3f}")
         total += cost
     if abroad:
-        print(f"at most ${total:.2f} if all is answered at the first try; stops at the limit of ${limit:.2f}", flush=True)
+        print(f"at most ${total:.3f} if all is answered at the first try; stops at the limit of ${limit:.2f}", flush=True)
         openrouter.PURSE = openrouter.Purse(limit)
     return names
 
@@ -148,6 +148,11 @@ def answers(names, questions, good):
 
 # ---- Two sessions side by side --------------------------------------------------------------------
 
+def question(name, session):
+    """A question to the critics, about the person who played: fun for one is not fun for another."""
+    person = play.who(session["persona"])[1] if session["persona"] else "Nothing is known of them but what the recording shows."
+    with open(f"{HERE}/prompts/{name}.txt") as file: return file.read().replace("{PERSON}", person)
+
 def pair_text(a, b):
     """Two sessions as a critic reads them: up to the same minute, their output cut to the same number of lines."""
     until = min(s["play"]["last"] - s["play"]["start"] for s in (a, b))
@@ -161,10 +166,9 @@ def compare(side_a, side_b, names, limit, pairs, agreed):
     a, b = group(side_a, agreed), group(side_b, agreed)
     matched = [(x, y) for persona in sorted(a.keys() & b.keys()) for x, y in zip(a[persona], b[persona])][:pairs]
     if not matched: sys.exit("no two sessions with the same persona")
-    system = open(f"{HERE}/prompts/critic.txt").read()
     texts = [pair_text(x, y) for x, y in matched]
     sheet = lambda one, two: f"# Evening 1\n\n{one}\n\n# Evening 2\n\n{two}"
-    questions = [(system, sheet(*order)) for one, two in texts for order in ((one, two), (two, one))]
+    questions = [(question("critic", x), sheet(*order)) for (x, _), (one, two) in zip(matched, texts) for order in ((one, two), (two, one))]
     print(f"{len(matched)} pairs, each read in both orders")
     names = ready(names, questions, limit)
     said = answers(names, questions, lambda x: x.get("rather") in (1, 2))
@@ -265,14 +269,14 @@ def against_guessing(pairs):
 
 def agree(names, sessions, limit, agreed):
     folders = [folder_of(s) for s in sessions] or [os.path.dirname(f) for f in sorted(glob.glob(f"{play.OUT}/*/*/v*/marks.json"))]
-    system, marked, questions = open(f"{HERE}/prompts/critic-moments.txt").read(), [], []
+    marked, questions = [], []
     for folder in folders:
         s, marks = load(folder), read_marks(folder)
         if not marks: print(f"left out: {s['id']}: not marked (fun.py mark)"); continue
         if not readable(s, agreed): continue
         pieces = moments(s["play"])
         marked.append((s, [marks.get(str(t)) for t, _ in pieces]))
-        questions.append((system, "\n\n".join(f"## {k + 1}\n{text}" for k, (_, text) in enumerate(pieces))))
+        questions.append((question("critic-moments", s), "\n\n".join(f"## {k + 1}\n{text}" for k, (_, text) in enumerate(pieces))))
     if not marked: sys.exit("no marked session to compare with")
     names = ready(names, questions, limit)
     said = answers(names, questions, lambda x: sum(v in MARKS for v in x.values()) > 0)

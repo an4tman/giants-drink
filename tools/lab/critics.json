@@ -1,6 +1,24 @@
 {
- "openai/gpt-6.3-astra": null,
+ "openai/gpt-6.3-astra": {
+  "passed": false,
+  "right": 6,
+  "wrong": 4,
+  "undecided": 0,
+  "on": "2026-12-28"
+ },
  "google/gemini-4-neon": null,
- "x-ai/grok-4.7": null,
- "claude-opus-5-6": null
+ "x-ai/grok-4.7": {
+  "passed": false,
+  "right": 6,
+  "wrong": 1,
+  "undecided": 3,
+  "on": "2026-12-28"
+ },
+ "claude-opus-5-6": {
+  "passed": false,
+  "right": 7,
+  "wrong": 2,
+  "undecided": 1,
+  "on": "2026-12-28"
+ }
 }

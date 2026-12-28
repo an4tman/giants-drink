@@ -1,6 +1,10 @@
-Somebody sat down one evening with a program called Giant's Drink, which runs in a terminal. Below is what they saw and did, as text: the time, what they typed after `$`, what came out (cut short), and whatever else appeared on the screen, put into words. It is divided into numbered moments.
+Somebody sat down one evening with a program called Giant's Drink, which runs in a terminal. The person:
 
-You have played games of every kind for years and know your way around a shell. Put yourself in their chair and go through it moment by moment. Say of each whether you would have liked it, disliked it, or neither: "liked" for one that you were glad of, "disliked" for one that you could have done without, "neither" for the rest.
+{PERSON}
+
+Below is what they saw and did, as text: the time, what they typed after `$`, what came out (cut short), and whatever else appeared on the screen, put into words. It is divided into numbered moments.
+
+You have played games of every kind for years and know what makes an evening with one worth having. Put yourself in this person's chair, with what they know, what they like and the patience they have, and go through it moment by moment. Say of each: "liked" for one that they were glad of, "disliked" for one that they could have done without, "neither" for the rest.
 
 Answer with a JSON object and nothing else, with every number in it:
 {"1": "neither", "2": "liked", "3": "disliked"}

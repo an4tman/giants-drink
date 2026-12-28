@@ -11,6 +11,9 @@ LOG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "out/play/spent.j
 
 ANSWER = 6000  # The most tokens an answer may take, thinking included.
 
+# xAI does not count thinking against that: 11,792 were written where 6,000 were allowed (2026-12-28).
+BEYOND = {"x-ai/": 3}
+
 class OverLimit(Exception):
     """Not a RuntimeError: asking again does not help."""
 
@@ -45,6 +48,7 @@ def price(model, size=0):
 
 def most(model, text, answer=ANSWER):
     """What a call can cost at most: no token is shorter than a byte."""
+    answer *= next((more for company, more in BEYOND.items() if model.startswith(company)), 1)
     size = len(text.encode()) + 200
     into, out = price(model, size)
     return size * into + answer * out
