@@ -71,8 +71,8 @@ Order of work:
    holds, what is beyond, and no solution.
 4. Let the ledger hold a giant as standing, met or broken, with the player's attempts, so that it
    survives between sessions and she can refer to it.
-5. The author plays it. Simulated players are poor judges of delight. This can come first:
-   `tools/lab/giant.py play NAME`.
+5. Fun runs judge whether losing to it is a pleasure. The owner can play one at any time
+   (`tools/lab/giant.py play NAME`), and what they say outweighs the rest.
 
 What the prototype showed (`tools/lab/giant.py`, seven giants, ten simulated sessions):
 

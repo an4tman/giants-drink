@@ -39,12 +39,13 @@ brief. Fixes are not stacked on something broken.
 |---|---|
 | Does it still work? | 3 short ones, different personas |
 | Is it better than before? | 10 or more on each side, the same personas on both |
-| Is the stage done? | Every persona, one hour-long session, one series of 5 visits, a fun run against the stage before |
+| Is the stage done? | Its "done when"; and where players can feel the change, every persona, one hour-long session, one series of 5 visits, a fun run against the stage before |
 
 Five sessions a side could not tell our two prompts apart. When a difference is within the noise, the
 report says "no difference found", and the simpler version stays.
 
-Testing runs on the owner's Claude plan (`GIANTS_DRINK_BACKEND=claude`), never on paid API credit. It draws on a
+Testing runs on the owner's Claude plan (`GIANTS_DRINK_BACKEND=claude`), never on paid Anthropic credit. Other
+companies' models are paid from the owner's OpenRouter key, within its limit. The plan has a
 usage limit, so sessions run a few at a time and the cheapest check that could fail goes first.
 
 ## The owner looks in
@@ -75,7 +76,10 @@ One of these does not stop the rest: the question goes into STATUS.md and other 
 
 ## House rules
 
-- One branch per stage, named after it. Builders branch from it, and their commits come back by merge.
+- One branch per stage, named after it. Builders branch from it, and their commits come back by merge. The next
+  stage may begin on its own tasks while the last task of this one is finishing.
+- Recordings that a result rests on are copied from the builder's worktree to `tools/lab/out/` in the main checkout before that
+  worktree is removed. A worktree goes when its branch is merged and its recordings are safe.
 - Commit at each milestone with green tests; `cargo test` and a release build before any merge.
 - Stage files by name. In `.claude/`, only `agents/` belongs in the repository.
 - Clean up the containers, tmux servers and worktrees you made, and no others.
@@ -87,3 +91,8 @@ One of these does not stop the rest: the question goes into STATUS.md and other 
 
 Read GOALS, ROADMAP and this file; then the newest files in `tasks/`; then `git log` and `git worktree list`. A
 task whose state is not `done` or `dropped` is what to go on with.
+
+While a task is being built, its branch is ahead of the stage branch, its task file included. [STATUS.md](STATUS.md) names
+the branch of every open task; read it with `git log STAGE..BRANCH` and `git show BRANCH:docs/tasks/...`. A builder belongs to the session that
+started it: in a new session it is gone, and its branch is all that is left. Check that the last commit is hours
+old and that no process of its worktree is running, then give a new builder the brief and that branch.

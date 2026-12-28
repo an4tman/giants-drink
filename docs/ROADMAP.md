@@ -2,7 +2,7 @@
 
 Stages in order. Each ends on evidence, with something the owner can try, and the next one begins. Tasks inside a stage are the orchestrator's to split and order; they live in [tasks/](tasks/).
 
-**Now: stage 0.** The order follows three ideas: fun first; then real players as early as we can, since
+**Now: stage 1**, with one task of stage 0 waiting for credit. The order follows three ideas: fun first; then real players as early as we can, since
 they know what simulated ones cannot; then the strange places, each built on the one before.
 
 | Stage | What it brings | Done when |
