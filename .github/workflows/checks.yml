@@ -1,0 +1,86 @@
+# Checks every push and every proposed change. What each check does is in tools/check.sh, which runs them on
+# any computer too. A change may come from a stranger: so `pull_request` and never `pull_request_target`,
+# rights to read and no more, no secrets, and actions pinned to a full commit.
+name: Checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer version of a proposal takes the place of the run before. Pushes are all run to the end: each is
+# compared with the one before it alone, so a run cut short would leave its change unchecked.
+concurrency:
+  group: checks-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  # Kept still, because a newer clippy may find new things to say about old code.
+  RUSTUP_TOOLCHAIN: 1.100.1
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # Decides which checks are needed: a change to documents alone skips the heavy ones. In doubt, all.
+  choose:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      checks: ${{ steps.choose.outputs.checks }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: choose
+        env:
+          # A proposal is checked out as merged, so what it is merged into is the first parent.
+          BEFORE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
+        run: |
+          checks='["format", "python", "dependencies", "lint", "test", "build", "machine"]'
+          if files=$(git diff --name-only --no-renames "$BEFORE" HEAD); then
+            echo "$files"
+            if ! grep -qvE '^docs/|^\.claude/agents/|^[^/]+\.md$|^LICENSE$' <<<"$files"; then
+              checks='["format", "python", "dependencies"]'
+            fi
+          fi
+          echo "checks=$checks" | tee -a "$GITHUB_OUTPUT"
+
+  check:
+    needs: choose
+    strategy:
+      fail-fast: false
+      matrix:
+        check: ${{ fromJSON(needs.choose.outputs.checks) }}
+    name: ${{ matrix.check }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: matrix.check != 'machine'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: ${{ matrix.check }}-${{ runner.os }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('Cargo.lock', 'tools/check.sh') }}
+          restore-keys: ${{ matrix.check }}-${{ runner.os }}-${{ env.RUSTUP_TOOLCHAIN }}-
+      - if: matrix.check != 'machine' && matrix.check != 'python'
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --no-self-update --profile minimal --component clippy,rustfmt
+      - run: tools/check.sh ${{ matrix.check }}
+
+  # One name that stands for all of the above, whichever were needed: the one to require before a merge.
+  passed:
+    needs: [choose, check]
+    if: always()
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          RESULTS: ${{ needs.choose.result }} ${{ needs.check.result }}
+        run: test "$RESULTS" = "success success"
