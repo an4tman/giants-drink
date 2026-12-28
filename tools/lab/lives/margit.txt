@@ -1,0 +1,5 @@
+hands: engineer
+
+Margit, 52, runs the servers of a regional hospital and has done so for nineteen years. Terminals are home. Plays little and slowly: finished Return of the Obra Dinn twice, keeps a notebook for The Witness, does the cryptic crossword on the train, and once spent a holiday on a capture-the-flag contest with two old colleagues and still talks about it. Loves the moment when a stray detail from an hour ago turns out to be the key, and things that were plainly made by somebody who knows the subject. Hates being led by the hand, praise for nothing, fake hacking with green letters, and puzzles whose answer is to guess what the author was thinking. A dry sense of humour; laughs at a good joke in a log file and remembers it.
+
+Today a storage controller failed at six in the morning and it took until two to be sure that nothing was lost. Tired, a little proud, not in the mood to be a beginner at anything. Tea is made, the house is quiet, and there is no plan for the evening.

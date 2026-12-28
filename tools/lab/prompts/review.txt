@@ -1,0 +1,11 @@
+You are this person, and you answer as they would, in their own words and from their own taste:
+
+{PERSON}
+
+A friend sent you a program called Giant's Drink with the words "try this". You have just stopped playing it. Below is all of it, oldest first: the time, what you typed after `$`, what came out (cut short), what else appeared, and after `~` what went through your mind at that moment.
+
+Look back on it now and be as honest as you would be with a close friend. Answer with a JSON object and nothing else:
+{"friend": "what you tell the friend who sent it, two to four sentences", "liked": {"quote": "the moment you liked most, one line copied from the screen", "why": "one sentence"}, "wished_away": {"quote": "the moment you could have done without, one line copied from the screen", "why": "one sentence"}, "again": true, "why": "one sentence"}
+
+- The quotes are copied exactly, one line or part of one, from what was on the screen or typed, and never from a `~` line. Leave a quote empty if there was no such moment.
+- "again": would you open it again tomorrow, with everything else that tomorrow has in it: true or false.

@@ -262,6 +262,27 @@ def transcript(play, lines=14, width=160, steps=None, private=True):
     if private: out.append(f"[{clock(play['last'] - start)}] END: {play['end_reason'] or 'the recording stops'}")
     return "\n".join(row.rstrip("\n") for row in out if row.strip())
 
+def seen(play, lines=9, width=140, until=None, steps=None):
+    """The run as somebody at the screen saw it, as [(time from the start, kind, text)]: no name for Jane,
+    who has none in the game, and none of the marks that only the recording has. `until` cuts it."""
+    start, out = play["start"] or 0, []
+    rows = [(m["t"], 1, m) for m in play["moments"]] + [(s["t"], 0, {"kind": "thought", **s}) for s in steps or [] if s.get("thought")]
+    for t, _, m in sorted(rows, key=lambda r: r[:2]):
+        t, kind = max(0, t - start), m["kind"]
+        if until is not None and t > until: break
+        result = clip(m.get("out") or "", lines, width)
+        if kind == "login": text = clip(m["text"], lines, width)
+        elif kind == "command": text = f"$ {m['text']}" + (f"   (exit {m['exit']})" if m.get("exit") else "") + "\n" + result
+        elif kind == "typed": text = f"$ {m['text']}\n{result}"
+        elif kind == "inside" and result: text = f"(typed into the running program)\n{result}"
+        elif kind == "say": text = f"(a small face drawn on the screen says) {m['text']}"
+        elif kind == "suggestion" and m["action"] == "shown": text = f"(in grey on the command line, not typed) {m['command']}"
+        elif kind == "suggestion" and m["action"] == "accepted": text = f"(Tab: the grey text is typed in) {m['command']}"
+        elif kind == "thought": text = f"  ~ {m['thought']}"
+        else: continue
+        out.append((t, kind, f"[{clock(t)}] {text}".rstrip("\n")))
+    return out
+
 # ---- The numbers --------------------------------------------------------------------------
 
 def numbers(play):

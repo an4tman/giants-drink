@@ -1,0 +1,33 @@
+{
+ "openai/gpt-6.3-astra": null,
+ "google/gemini-4-neon": null,
+ "x-ai/grok-4.7": null,
+ "z-ai/glm-5.4": {
+  "passed": false,
+  "right": 5,
+  "wrong": 1,
+  "undecided": 4,
+  "unanswered": 0,
+  "by": {
+   "beginner": "0 of 3",
+   "engineer": "4 of 4",
+   "skimmer": "1 of 3"
+  },
+  "asked": "61f26fc2c15a",
+  "on": "2026-12-28"
+ },
+ "claude-opus-5-6": {
+  "passed": true,
+  "right": 9,
+  "wrong": 1,
+  "undecided": 0,
+  "unanswered": 0,
+  "by": {
+   "beginner": "2 of 3",
+   "engineer": "4 of 4",
+   "skimmer": "3 of 3"
+  },
+  "asked": "61f26fc2c15a",
+  "on": "2026-12-28"
+ }
+}

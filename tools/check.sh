@@ -99,6 +99,7 @@ check_python() {
     printf '2 1\nffffff 000000 - \342\226\200\nffffff 000000 b A\n' >"$part/a.cells"
     python3 -B tools/cells_to_png.py "$part/a.cells"
     rm -r "$part"
+    python3 -B tools/lab/test_lab.py
     # Needs a real bash and time to type in, but no docker, tmux or model.
     python3 -B tools/lab/test_hands.py
 }

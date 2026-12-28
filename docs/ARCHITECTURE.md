@@ -129,6 +129,15 @@ She acts as root in the container through `docker exec`; the player never sees t
   plays sessions (more builds or `--env` settings under more labels); `report NAME,OTHER` puts their
   numbers side by side, `judge NAME,OTHER` has blind judges read and score the transcripts, and
   `show SESSION` prints one, also of a real run folder. It uses the `claude` tool, never the paid API.
+  After a session the player, in character, writes a short review of it. `tools/lab/lives/` has personas with
+  a life, for fun runs; `--player company/model --limit DOLLARS` has another company's model play.
+- `tools/lab/fun.py` asks critics, models of several companies (`tools/lab/critics.json`), which of two
+  sessions they would rather have played: `check` finds out who can tell a session from a copy of it spoiled by
+  lines of hers that explain, praise and tell, `compare` puts two builds side by side, `mark` lets a person mark the moments of a session they played
+  and `agree` says how often each critic agrees with them. Other companies' models are reached through
+  OpenRouter (`tools/lab/openrouter.py`): the key is in `~/.config/giants-drink/openrouter.key`, a run stops at
+  its `--limit`, and what was spent is in `tools/lab/out/play/spent.jsonl`. Without a key the rest works.
+- `python3 tools/lab/test_lab.py` tests these tools, without a model or the network.
 - `tools/lab/hands.py` is how those players type: slips and going back for them, an uneven beat, Tab, Up, a line
   begun again; the persona file says how much of each. `play.py hands WHAT...` counts the same things in any
   recordings, side by side, without showing what was typed. `python3 tools/lab/test_hands.py` tests both,

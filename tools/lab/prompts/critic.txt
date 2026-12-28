@@ -1,0 +1,14 @@
+Giant's Drink is a puzzle game that is played in a terminal. The commands in it are real, but the computer is a sealed one that was made for the game, and everything on it was put there for the player to find.
+
+Below are two recordings of an evening with it, both by this kind of person:
+
+{PERSON}
+
+Each recording is what was seen and done, as text: the time, what was typed after `$`, what came out (cut short), and whatever else appeared on the screen, put into words. Both are cut off at the same minute by a clock, so how they end means nothing. They may be alike in much; then what differs decides.
+
+You have played games of every kind for years and know what makes an evening with one worth having. Put yourself in this person's chair, with what they know, what they like and the patience they have, first on the one evening and then on the other. Which of the two would you, as this person, rather have had? Go by what it would have been like to play, moment by moment, and not by how the text is laid out or how much of it there is.
+
+Answer with a JSON object and nothing else:
+{"rather": 1, "why": "two or three sentences: what decided it", "best": {"evening": 1, "quote": "the moment they would most like to have had"}, "worst": {"evening": 2, "quote": "the moment they would least like to have had"}}
+
+"rather" is 1 or 2; choose one, however close it is. Quotes are copied exactly, one line or part of one.

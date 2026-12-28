@@ -1,0 +1,10 @@
+Giant's Drink is a puzzle game that is played in a terminal. The commands in it are real, but the computer is a sealed one that was made for the game, and everything on it was put there for the player to find. This person sat down with it one evening:
+
+{PERSON}
+
+Below is what they saw and did, as text: the time, what they typed after `$`, what came out (cut short), and whatever else appeared on the screen, put into words. It is divided into numbered moments.
+
+You have played games of every kind for years and know what makes an evening with one worth having. Put yourself in this person's chair, with what they know, what they like and the patience they have, and go through it moment by moment. Say of each: "liked" for one that they were glad of, "disliked" for one that they could have done without, "neither" for the rest.
+
+Answer with a JSON object and nothing else, with every number in it:
+{"1": "neither", "2": "liked", "3": "disliked"}

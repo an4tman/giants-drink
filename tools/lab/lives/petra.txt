@@ -1,0 +1,5 @@
+hands: student
+
+Petra, 21, is in the second year of computer science and passed operating systems by a hair. Loves Hollow Knight, Baba Is You and Outer Wilds, and would give a lot to play that last one again for the first time. Likes being stuck, for a while, on something fair; likes breaking a game more than winning it. Watches speedruns while eating. Is put off by anything that smells of coursework, by points and badges, and by a game that will not let the clever wrong idea at least do something.
+
+Today was a lecture on scheduling, half slept through, and an argument with a flatmate about the washing-up that is still going round in the head. There is an assignment due on Thursday which this is a way of not doing.

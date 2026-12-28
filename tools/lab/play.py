@@ -7,11 +7,12 @@ and answers with what they type. It may get bored and leave.
 
   play.py run --bin PATH --persona X[,Y] --runs N --label NAME [--env K=V ...]
               [--visits K] [--minutes M] [--commands C] [--jobs J] [--size COLSxROWS]
-              [--scene FILE.json] [--page FILE]
-      N sessions per persona (players/X.txt). --visits plays K in a row that share a runs folder,
+              [--scene FILE.json] [--page FILE] [--player MODEL --limit DOLLARS]
+      N sessions per persona (players/X.txt, or lives/X.txt: people with a life, for fun runs). --visits plays K in a row that share a runs folder,
       so that the player comes back to the machine they left.
       --scene starts the first visit on that scene (`giant.py seed` makes one), --page gives her
       that page about the player. A label is one build with one set of --env.
+      --player openai/... has another company's model play, through OpenRouter, up to --limit.
   play.py report LABEL[,LABEL]    numbers from the recordings, side by side
   play.py judge LABEL[,LABEL] [--reps R]    blind judges read and score the transcripts
   play.py hands WHAT...    how the typing went at the shell prompt, a column for each: a label, one
@@ -20,14 +21,14 @@ and answers with what they type. It may get bored and leave.
   play.py show SESSION [--public]   one session as text: LABEL/engineer-01, or any run folder
 
 report and judge also take a run folder in place of a label. Results: out/play/LABEL/.
-Everything runs on the local claude tool (your Claude sign-in), never on the paid API. Ctrl-C
-stops all sessions and removes their containers, the kept ones too, and their tmux servers; kill -9
-cannot.
+Everything runs on the local claude tool (your Claude sign-in), never on the paid API; only a
+--player from another company costs money. Ctrl-C stops all sessions and removes their containers,
+the kept ones too, and their tmux servers; kill -9 cannot.
 """
 import argparse, glob, hashlib, json, os, random, re, shutil, signal, statistics, subprocess, sys, tempfile, threading, time
 from concurrent.futures import ThreadPoolExecutor
 
-import hands, replay
+import hands, openrouter, replay
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = f"{HERE}/out/play"
@@ -48,10 +49,11 @@ def environment(extra=()):
     env["GIANTS_DRINK_BACKEND"] = "claude"  # Last, so that --env cannot turn it into the paid one.
     return env
 
-def ask(system, text, effort="low", timeout=120):
+def ask(system, text, effort="low", timeout=120, model=MODEL):
     """One question to the model. Raises RuntimeError when there is no answer to be had."""
+    if "/" in model: return openrouter.ask(system, text, model, effort, timeout)
     run = subprocess.Popen(
-        ["claude", "-p", "--output-format", "json", "--system-prompt", system, "--model", MODEL, "--effort", effort,
+        ["claude", "-p", "--output-format", "json", "--system-prompt", system, "--model", model, "--effort", effort,
          "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence"],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=environment(), cwd=tempfile.gettempdir())
     began, given = time.time(), text
@@ -77,6 +79,7 @@ def ask_json(system, text, **how):
             # The first object counts: a player sometimes thinks again after it, and writes another.
             return json.JSONDecoder().raw_decode(answer, max(answer.find("{"), 0))[0]
         except ValueError: problem = "an answer that is not JSON: " + answer[:200]
+        except openrouter.Refused: raise
         except RuntimeError as error: problem = str(error); rest(5 * (attempt + 1))
     raise RuntimeError(problem)
 
@@ -142,12 +145,19 @@ def persona(name):
     how = {key: [value(part) for part in rest.split()] for key, rest in (line.split(":", 1) for line in head.splitlines())}
     return how, text.strip()
 
+def who(name):
+    """The hands and the person: one of players/, or a fuller one of lives/, which borrows the hands of a short one."""
+    path = f"{HERE}/lives/{name}.txt"
+    if not os.path.exists(path): return persona(name)
+    head, text = open(path, encoding="utf-8").read().split("\n\n", 1)
+    return persona(head.split(":")[1].strip())[0], text.strip()
+
 class Session:
     """The game in a tmux server of its own, and the player at its keyboard."""
     def __init__(self, folder, binary, name, visit, options):
         self.folder, self.binary, self.name, self.visit, self.options = folder, binary, name, visit, options
         self.runs = os.path.join(os.path.dirname(folder), "runs")
-        self.how, self.person = persona(name)
+        self.how, self.person = who(name)
         self.hands = None
         self.socket = f"gd-play-{os.getpid()}-{os.path.basename(os.path.dirname(folder))}-{visit}-{random.randrange(16**6):06x}"
         self.pid, self.run, self.zero = None, None, None
@@ -300,7 +310,7 @@ class Session:
                 lines.append("What they did so far and what they thought, oldest first:\n" + "\n".join(
                     f"- {replay.clock(s['at'] - begun)} {s['did']} ({s['thought']})" for s in self.steps[-15:]))
             lines.append(f"Their screen now:\n-----\n{screen}\n-----" + (f"\n{picture}" if picture else ""))
-            move = ask_json(open(f"{HERE}/prompts/player.txt").read().replace("{PERSON}", self.person), "\n\n".join(lines))
+            move = ask_json(open(f"{HERE}/prompts/player.txt").read().replace("{PERSON}", self.person), "\n\n".join(lines), model=self.options.player)
             if self.over() or not words(self.screen()[0]) - words(screen): break
         return screen, move, look, round(time.time() - now, 1)
 
@@ -339,16 +349,55 @@ class Session:
             self.open()
             how, why = self.play(memory)
         except Stopped: how = "interrupted"
+        except openrouter.OverLimit as error: how, why = "limit", str(error)
         except Exception as error: why = f"{type(error).__name__}: {error}"
         finally: self.close()
-        result = {"persona": self.name, "visit": self.visit, "run": os.path.relpath(self.run, self.folder) if self.run else None,
+        result = {"persona": self.name, "player": self.options.player, "visit": self.visit, "run": os.path.relpath(self.run, self.folder) if self.run else None,
                   "end": how, "why": why, "began": round(began), "steps": len(self.steps)}
         with open(f"{self.folder}/session.json", "w") as file: json.dump(result, file, indent=1, ensure_ascii=False)
+        if how not in ("failed", "interrupted") and self.steps:
+            try: self.review()
+            except (RuntimeError, openrouter.OverLimit, Stopped) as error: print(f"{os.path.relpath(self.folder, OUT)}: no review: {error}", flush=True)
         return result
+
+    def review(self):
+        """What the player, looking back, says of it. A quote that is not from the session is asked for again, once."""
+        played = replay.replay(self.run)
+        text = "\n".join(line for _, _, line in replay.seen(played, steps=self.steps))
+        moments = places("\n".join(line for _, _, line in replay.seen(played)))
+        system, ask_for = open(f"{HERE}/prompts/review.txt").read().replace("{PERSON}", self.person), text
+        for attempt in range(2):
+            said = ask_json(system, ask_for, effort="medium", timeout=300, model=self.options.player)
+            wrong = []
+            for key in ("liked", "wished_away"):
+                part = said[key] = said.get(key) if isinstance(said.get(key), dict) else {}
+                part["at"] = place(part.get("quote") or "", moments)
+                if part.get("quote") and not part["at"]: wrong.append(part["quote"])
+            if not wrong: break
+            ask_for = text + "\n\nThese lines are not on the screen above; copy others, exactly:\n" + "\n".join(wrong)
+        with open(f"{self.folder}/review.json", "w") as file: json.dump(said, file, indent=1, ensure_ascii=False)
+
+def money(options):
+    """Sets the limit for a player that costs money, and says what this can come to."""
+    if "/" not in options.player: return
+    if options.limit is None: sys.exit(f"{options.player} costs money: give the most this may spend, as --limit DOLLARS")
+    sessions = len(options.persona.split(",")) * options.runs * options.visits
+    try:
+        openrouter.the_key()
+        openrouter.PURSE = openrouter.Purse(options.limit)
+        # At most 7 questions a minute were seen, and 16 kB a question; the review reads all of a session.
+        moves, review = 8 * options.minutes, "x" * 60000
+        top = sessions * (moves * openrouter.most(options.player, "x" * 16000) + openrouter.most(options.player, review))
+        usual = sessions * (4 * options.minutes * openrouter.likely(options.player, 12000, 300) + openrouter.likely(options.player, 20000, 1000))
+        over = openrouter.overshoot(options.player)
+        openrouter.afford(min(usual, options.limit))
+    except (RuntimeError, openrouter.OverLimit) as error: sys.exit(str(error))
+    print(f"{options.player} plays {sessions} sessions: at most about ${top:.2f}, probably about ${usual:.2f}; stops at the limit of ${options.limit:.2f}"
+          f" (a call whose answer nothing held back could add ${over:.2f})", flush=True)
 
 def play_label(options):
     names = options.persona.split(",")
-    for name in names: persona(name)  # A misspelt name is told now, not after the first session.
+    for name in names: who(name)  # A misspelt name is told now, not after the first session.
     os.makedirs(f"{OUT}/{options.label}", exist_ok=True)
     # A label stands for one build. It is copied, so that a rebuild during the runs changes nothing.
     built = hashlib.sha256(open(options.bin, "rb").read()).hexdigest()[:16]
@@ -378,7 +427,7 @@ def play_label(options):
         memory = ""
         try:
             for visit in range(1, options.visits + 1):
-                if STOP.is_set(): return
+                if STOP.is_set() or (openrouter.PURSE and openrouter.PURSE.empty): return
                 session = Session(f"{folder}/v{visit}", binary, name, visit, options)
                 print(f"{os.path.relpath(session.folder, OUT)}: started (tmux -L {session.socket} attach -r)", flush=True)
                 end = session.go(memory)
@@ -402,6 +451,7 @@ def load(folder, label=None):
         run = f"{folder}/{session['run']}"
         if os.path.exists(f"{folder}/player.jsonl"):
             session["steps"] = [json.loads(line) for line in open(f"{folder}/player.jsonl", encoding="utf-8")]
+    if os.path.exists(f"{folder}/review.json"): session["review"] = json.load(open(f"{folder}/review.json"))
     play = replay.replay(run)
     if not session["end"]: session["end"] = play["end_reason"] or "the recording stops"
     verdicts = f"{OUT}/judged/{session['id'].replace('/', '_')}.json"
@@ -465,6 +515,8 @@ def report(labels):
     for k, title in enumerate(("  first third", "  middle third", "  last third")): row(title, lambda s, k=k: third(s, k))
     row("stuck, share of moves", lambda s: ratio(sum(step["stuck"] for step in s["steps"]), len(s["steps"])), "{:.0%}")
     rows.append(("left by choice", [f"{sum(s['end'].startswith('left') for s in group)} of {len(group)}" for group in found.values()]))
+    reviews = lambda group: [s["review"] for s in group if s.get("review")]
+    rows.append(("would open it again tomorrow", [f"{sum(r.get('again') is True for r in reviews(group))} of {len(reviews(group))}" if reviews(group) else "-" for group in found.values()]))
     for key in ("build", "find", "help", "keep"): row(f"judge: {key}", lambda s: verdict(s, key))
     row("judge: answers given away", lambda s: verdict(s, "gave"))
 
@@ -479,11 +531,18 @@ def report(labels):
                 "~" + "/".join("?" if verdict(s, k) is None else f"{verdict(s, k):.1f}" for k in ("begun", "finished"))
             print(f"{s['id']}: {x['minutes']:.1f} min, {x['commands']} cmd, challenges {told}, suggestions {x['accepted']}/{x['shown']}, "
                   f"spoke {x['says']}, interest {''.join(str(i) for i in interest(s)) or '-'}, {s['end']}" + (f": {s['why']}" if s["why"] else ""))
+            if s.get("review"): print(review_text(s["review"]))
             for line in x["unanswered"]: print(f"    no answer to: {line}")
             for line in x["trouble"]: print(f"    trouble: {line}")
             for line in sorted(set(x["reasons"])): print(f"    suggested because: {line}")
 
 # ---- The judge --------------------------------------------------------------------------------
+
+def review_text(review):
+    """A player's review, for reading."""
+    quote = lambda part: "nothing" if not part.get("quote") else (f"[{part['at']}] " if part.get("at") else "(not in the session) ") + f"{part['quote']}\n              {part.get('why', '')}"
+    return (f"  To a friend: {review.get('friend', '')}\n  Liked most: {quote(review['liked'])}\n  Wished away: {quote(review['wished_away'])}\n"
+            f"  Again tomorrow: {'yes' if review.get('again') is True else 'no'}. {review.get('why', '')}")
 
 def for_judging(session):
     """The transcript a judge reads: nothing private and nothing that names the build, cut to a
@@ -560,6 +619,7 @@ def show(name, public):
     if not s["play"]: sys.exit(f"{s['id']} was not played: {s['end']}: {s['why']}")
     print(for_judging(s) if public else replay.transcript(s["play"], steps=s["steps"]))
     if not public and s["why"]: print(f"The player {s['end']}: {s['why']}")
+    if not public and s.get("review"): print(review_text(s["review"]))
 
 def recordings(what):
     """Every run folder under a label, a persona of a label, a folder or a pattern of folders."""
@@ -590,6 +650,8 @@ if __name__ == "__main__":
     p.add_argument("--minutes", type=float, default=15); p.add_argument("--commands", type=int, default=60)
     p.add_argument("--jobs", type=int, default=4); p.add_argument("--size", default="120x36")
     p.add_argument("--scene"); p.add_argument("--page")
+    p.add_argument("--player", default=MODEL, metavar="MODEL", help="who plays: a model of the claude tool, or company/model on OpenRouter")
+    p.add_argument("--limit", type=openrouter.dollars, metavar="DOLLARS", help="the most that a player on OpenRouter may spend. " + openrouter.LIMITS)
     for name in ("report", "judge"): commands.add_parser(name).add_argument("labels")
     commands.choices["judge"].add_argument("--reps", type=int, default=2)
     commands.add_parser("hands").add_argument("what", nargs="+")
@@ -598,7 +660,9 @@ if __name__ == "__main__":
     if options.command == "run":
         if not re.fullmatch(r"[\w.-]+", options.label) or options.label == "judged": sys.exit("a label is letters, digits, - and _")
         if any("=" not in pair for pair in options.env): sys.exit("--env takes K=V")
+        money(options)
         play_label(options)
+        if openrouter.PURSE: print(openrouter.PURSE.told())
     elif options.command == "report": report(options.labels)
     elif options.command == "judge": judge(options.labels, options.reps)
     elif options.command == "hands": hands_table(options.what)
