@@ -12,8 +12,9 @@
 
 **Under way**
 - [002](tasks/002-fun-runs.md): fun runs, with other companies' models as critics.
+- [004](tasks/004-a-giant-made-and-checked.md): stage 1 begins: giants made for the player and checked by the game itself.
 
-**Next:** stage 1, the giant in the ordinary game.
+**Next:** [005](tasks/005-a-giant-stands-in-the-game.md), a giant stands in the ordinary game.
 
 **Decided without the owner:** the place may lie to the player, but Jane answers a straight question truthfully.
 
