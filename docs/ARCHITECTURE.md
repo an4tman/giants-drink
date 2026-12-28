@@ -132,8 +132,8 @@ She acts as root in the container through `docker exec`; the player never sees t
   After a session the player, in character, writes a short review of it. `tools/lab/lives/` has personas with
   a life, for fun runs; `--player company/model --limit DOLLARS` has another company's model play.
 - `tools/lab/fun.py` asks critics, models of several companies (`tools/lab/critics.json`), which of two
-  sessions they would rather have played: `check` finds out who can tell the game from the same game without
-  her, `compare` puts two builds side by side, `mark` lets a person mark the moments of a session they played
+  sessions they would rather have played: `check` finds out who can tell a session from a copy of it spoiled by
+  lines of hers that explain, praise and tell, `compare` puts two builds side by side, `mark` lets a person mark the moments of a session they played
   and `agree` says how often each critic agrees with them. Other companies' models are reached through
   OpenRouter (`tools/lab/openrouter.py`): the key is in `~/.config/giants-drink/openrouter.key`, a run stops at
   its `--limit`, and what was spent is in `tools/lab/out/play/spent.jsonl`. Without a key the rest works.

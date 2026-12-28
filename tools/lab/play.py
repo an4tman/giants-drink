@@ -381,11 +381,19 @@ def money(options):
     """Sets the limit for a player that costs money, and says what this can come to."""
     if "/" not in options.player: return
     if options.limit is None: sys.exit(f"{options.player} costs money: give the most this may spend, as --limit DOLLARS")
-    if not openrouter.have_key(): sys.exit(f"{options.player} needs an OpenRouter key in {openrouter.KEY}")
-    openrouter.PURSE = openrouter.Purse(options.limit)
-    try: move = openrouter.most(options.player, "x" * 9000)
-    except (RuntimeError, OSError) as error: sys.exit(str(error))
-    print(f"{options.player} plays: at most ${options.limit:.2f}, where it stops; a move at most about ${move:.4f}", flush=True)
+    sessions = len(options.persona.split(",")) * options.runs * options.visits
+    try:
+        openrouter.the_key()
+        openrouter.PURSE = openrouter.Purse(options.limit)
+        # At most 7 questions a minute were seen, and 16 kB a question; the review reads all of a session.
+        moves, review = 8 * options.minutes, "x" * 60000
+        top = sessions * (moves * openrouter.most(options.player, "x" * 16000) + openrouter.most(options.player, review))
+        usual = sessions * (4 * options.minutes * openrouter.likely(options.player, 12000, 300) + openrouter.likely(options.player, 20000, 1000))
+        over = openrouter.overshoot(options.player)
+        openrouter.afford(min(usual, options.limit))
+    except (RuntimeError, openrouter.OverLimit) as error: sys.exit(str(error))
+    print(f"{options.player} plays {sessions} sessions: at most about ${top:.2f}, probably about ${usual:.2f}; stops at the limit of ${options.limit:.2f}"
+          f" (a call whose answer nothing held back could add ${over:.2f})", flush=True)
 
 def play_label(options):
     names = options.persona.split(",")
@@ -643,7 +651,7 @@ if __name__ == "__main__":
     p.add_argument("--jobs", type=int, default=4); p.add_argument("--size", default="120x36")
     p.add_argument("--scene"); p.add_argument("--page")
     p.add_argument("--player", default=MODEL, metavar="MODEL", help="who plays: a model of the claude tool, or company/model on OpenRouter")
-    p.add_argument("--limit", type=float, metavar="DOLLARS", help="the most that a player on OpenRouter may spend")
+    p.add_argument("--limit", type=openrouter.dollars, metavar="DOLLARS", help="the most that a player on OpenRouter may spend. " + openrouter.LIMITS)
     for name in ("report", "judge"): commands.add_parser(name).add_argument("labels")
     commands.choices["judge"].add_argument("--reps", type=int, default=2)
     commands.add_parser("hands").add_argument("what", nargs="+")

@@ -2,19 +2,22 @@
 """Fun runs: critics of several companies say which of two sessions they would rather have played, and a
 person says which moments of a session they liked, to find out which critics are worth listening to.
 
-  fun.py check ORDINARY WITHOUT_JANE --limit DOLLARS
-      which critics can tell the obvious. The result goes into critics.json; those that cannot are not used
+  fun.py check SESSION ... --limit DOLLARS
+      which critics can tell the obvious: each session against a copy of it that was spoiled on purpose, by lines
+      of hers after nearly every command that explain, praise or tell the next step. The rest is word for word the
+      same. The result goes into critics.json; those that cannot are not used
   fun.py compare A B --limit DOLLARS      which of two builds the critics would rather have played
   fun.py mark SESSION                     a person goes through a session they played, one key a moment
   fun.py agree [SESSION ...] --limit DOLLARS    how often each critic agrees with those marks
 
-A and B are labels of play.py (LABEL[,LABEL]) or run folders. Sessions are paired by persona, cut to the same
-length, and every pair is read in both orders; a critic who changes its mind with the order is undecided. SESSION
+A and B are labels of play.py (LABEL[,LABEL]) or run folders. Sessions are paired by persona and cut to the same
+length. Every pair is read in both orders; a critic who changes its mind with the order is undecided. SESSION
 is LABEL/engineer-01 or a run folder; without one, `agree` takes every marked session under out/play.
 
 The critics are the models in critics.json, or those given with --critics. company/model is asked through
 OpenRouter and costs money; a plain name is a model of the claude tool, which does not. Without a key, or without
---limit, only the latter are asked. Nothing is asked twice: answers are kept in out/play/critics/.
+--limit, only the latter are asked. Nothing is asked twice: answers are kept in out/play/critics/. --dry says what
+would be asked and what it can cost, and asks nothing.
 
 A person's own session holds everything they typed. It is read by critics only with --agreed, which says that
 this person agreed, and only when no secret is found in it. Its marks are kept beside the recording.
@@ -30,34 +33,68 @@ CRITICS = f"{HERE}/critics.json"
 MARKS = ("liked", "disliked", "neither")
 JOBS = 2  # Questions at a time. OpenRouter sets credit aside for each, and refuses (402) when several are more than is left.
 PASS, PAIRS = 0.8, 10  # Right in 8 of 10 pairs, and no fewer than 10 of them.
+WRITER = "claude-opus-5-6"  # Writes the lines that spoil a session.
 
 # ---- Whose session, and may it be read ----------------------------------------------------------
 
+NAMED = r"(?:pass(?:w(?:or)?d|phrase|wd|code)?|pwd|pw|secret|token|credentials?|auth|api[_-]?key|(?:access|private|secret|signing|encryption|master)[_-]?key)"
 SECRETS = {
-    "a private key": r"-----BEGIN [A-Z ]*PRIVATE KEY",
-    "a key or token": r"\b(?:sk-[\w-]{16,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|glpat-[\w-]{16,}|AKIA[0-9A-Z]{16}|AIza[\w-]{30,}|xox[abprs]-[\w-]{10,}|eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{5,})",
-    "a password or key being set": r"(?i)(?:passw(?:or)?d|passphrase|secret|token|api[_-]?key)\w*\s*[=:]\s*['\"]?[^\s'\"]{4,}",
-    "a login in an address": r"\w+://[^\s/:@]+:[^\s/@]+@",
-    "a credential in a header": r"(?i)\b(?:bearer|basic)\s+[\w.~+/=-]{16,}",
+    "a private key": r"-----BEGIN [A-Z ]*PRIVATE KEY|PuTTY-User-Key-File|AGE-SECRET-KEY-",
+    "a key or token": r"\b(?:sk-[\w-]{16,}|[sr]k_(?:live|test)_\w{10,}|whsec_\w{10,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|glpat-[\w-]{16,}|A[KS]IA[0-9A-Z]{16}|AIza[\w-]{30,}|ya29\.[\w-]{10,}"
+                      r"|xox[abeprs]-[\w-]{10,}|xapp-[\w-]{10,}|hf_\w{20,}|npm_\w{20,}|pypi-[\w-]{20,}|dop_v1_\w{20,}|shp(?:at|ss|ca|pa)_\w{16,}|SG\.[\w-]{10,}\.[\w-]{10,}|tskey-[\w-]{10,}|ATATT[\w-]{10,}"
+                      r"|\d{8,10}:AA[\w-]{30,}|eyJ[\w-]{10,}\.[\w-]{10,})",
+    "a webhook": r"(?i)hooks\.slack\.com/\w+/\S+|discord(?:app)?\.com/api/webhooks/\S+|webhook\.office\.com/\S+|chat\.googleapis\.com/v1/spaces/\S+",
+    # DB_PASS=..., "password": "...", export API_KEY='...'; the folder in PWD=/home/player is none.
+    "a password or key being set": rf"(?i)(?:(?<![a-z])(?:[\w.-]*[_.-])?{NAMED}|passw(?:or)?d|passphrase|secret|token|api_?key)(?:[_.-][\w.-]*)?\d*['\"]?\s*(?:=|:(?!//))\s*(?![/~\s])['\"]?[^\s'\"]{{2,}}",
+    "a password or key as an option": rf"(?i)(?:^|\s)--?(?:[\w-]*-)?{NAMED}(?:-\w+)?(?:[= ]\s*)(?!-)\S+",
+    "a password after -p": r"(?i)\b(?:mysql\w*|maria\w*|mongo\w*|sshpass|sqlcmd|mosquitto_\w+|docker\s+login|podman\s+login|7z\w*|unrar|ldap\w+|htpasswd|influx|kinit|psql)\b[^\n|;&]*\s-[pPwa]\s*\S+",
+    "a login for a server": r"(?i)\b(?:curl|wget|http|https|smbclient|rpcclient|net|mount\S*|svn|ftp|lftp)\b[^\n|;&]*(?:\s(?:-u|-U|-a|--user|--proxy-user|--auth)[= ]?\s*\S+[:%]\S+)",
+    "a password for an archive or a server": r"(?i)\b(?:zip|unzip|redis-cli)\b[^\n|;&]*\s-[Pa]\s*\S+",
+    "a password for openssl or gpg": r"(?i)\bpass:\S+|--passphrase\b",
+    "something handed to a program that asks for a password": r"(?i)(?:\||<<<?)[^\n]*\b(?:sudo\s[^\n|]*-\w*S|chpasswd|passwd|su\b|cryptsetup|smbpasswd|gpg\b[^\n]*passphrase-fd|(?:docker|podman)\s+login)|\bsudo\s+(?:-\w+\s+)*-\w*S\b[^\n]*<<<"
+                                                             r"|\b(?:chpasswd|smbpasswd)\b[^\n]*<<<",
+    "a login in an address": r"\w+://[^\s/:@]*:[^\s/@]+@",
+    "a key in an address": rf"(?i)https?://\S+[?&][\w-]*(?:{NAMED}|key|sig|signature|code)=\S+",
+    "a credential in a header": r"(?i)\b(?:bearer|basic|digest|token)\s+[\w.~+/=-]{12,}|\b(?:authorization|cookie|x-[\w-]*(?:key|token|auth)[\w-]*)\s*:\s*\S+",
+    "a line of .netrc or .pgpass": r"(?i)\blogin\s+\S+\s+password\s+\S+|(?:^|\s)[\w.*-]+:(?:\d{2,5}|\*):[^\s:]+:[^\s:]+:\S+$",
+    "a password's hash": r"\$(?:1|2[abxy]|5|6|7|y|gy|argon2\w*|apr1|scrypt)\$[^\s:]{8,}",
     "an e-mail address": r"[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\b",
+    "somebody's ssh key": r"\b(?:ssh-(?:rsa|dss|ed25519)|ecdsa-sha2-\S+)\s+AAAA\S+",
 }
 
-def secrets(run):
-    """What kinds of secret a run holds, never the secret itself. Looks at all that was on the screen and all
-    that was typed, also where the screen did not show it; rather one too many than one missed."""
-    record = replay.replay(run)
-    shown = "\n".join(text for _, _, text in replay.seen(record, lines=10**9, width=10**9)) + "\n" + replay.plain(replay.Cast(run).text)
-    typed = ""
+def typed_lines(run):
+    """Every line that was typed, also where the screen did not show it, as [(time, text)]: once with what was
+    erased taken out and once with it left in."""
+    rows, kept, raw, t = [], "", "", 0
     for e in replay.read_events(run):
-        if e["type"] == "key": typed += "\n" if e.get("name") == "Enter" else e.get("bytes", "") if len(e.get("bytes", "")) == 1 and e["bytes"] >= " " and e["bytes"] != "\x7f" else ""
-        elif e["type"] == "paste": typed += e.get("text", "")
-    everything = shown + "\n" + typed
-    found = {kind for kind, form in SECRETS.items() if re.search(form, everything)}
-    if re.search(r"(?i)(?:password|passphrase)[^\n]{0,40}:\s*$", shown, re.M): found.add("something typed at a password prompt")
-    if any(re.search(r"[A-Z]", w) and re.search(r"[a-z]", w) and re.search(r"\d", w) and "/" not in w for w in re.findall(r"\S{20,}", typed)): found.add("a long random word that was typed")
-    for kind, name in (("this computer's user name", getpass.getuser()), ("this computer's name", socket.gethostname())):
-        if len(name) > 3 and re.search(rf"\b{re.escape(name)}\b", everything, re.I): found.add(kind)
-    return sorted(found)
+        if e["type"] not in ("key", "paste"): continue
+        t, data, name = e["t"], e.get("bytes", "") if e["type"] == "key" else e.get("text", ""), e.get("name")
+        if name == "Enter" or "\n" in data or "\r" in data and e["type"] == "paste":
+            more = "" if name == "Enter" else data
+            rows += [(t, kept + more), (t, raw + more)]; kept = raw = ""
+        elif name == "Backspace": kept = kept[:-1]
+        elif data and all(c >= " " and c != "\x7f" for c in data): kept += data; raw += data
+    return rows + [(t, kept), (t, raw)]
+
+def secrets(run):
+    """What may be secret in a run, as {(kind, time)}, never the thing itself. Looks at all that was on the screen
+    and all that was typed; rather one too many than one missed."""
+    play_ = replay.replay(run)
+    start, found = play_["start"] or 0, set()
+    rows = [(t + start, text) for t, _, text in replay.seen(play_, lines=10**9, width=10**9)]
+    typed = typed_lines(run)
+    # The shell's output once more, whole: what a full-screen program drew is not among the moments.
+    cast = replay.Cast(run)
+    screens = [(t, replay.plain(cast.text[a:b])) for t, a, b in zip(cast.times[::50], cast.starts[::50], [s + 400 for s in cast.starts[50::50]] + [len(cast.text)])]
+    own = [(what, name) for what, name in (("this computer's user name", getpass.getuser()), ("this computer's name", socket.gethostname())) if len(name) > 3]
+    for t, text in rows + typed + screens:
+        when = replay.clock(max(0, t - start))
+        found |= {(kind, when) for kind, form in SECRETS.items() if re.search(form, text, re.M)}
+        found |= {(what, when) for what, name in own if re.search(rf"\b{re.escape(name)}\b", text, re.I)}
+        if re.search(r"(?i)(?:password|passphrase|passcode|\bPIN\b)[^\n]{0,60}:\s*$", text, re.M): found.add(("something typed at a password prompt", when))
+    for t, text in typed:
+        if any(re.search(r"[A-Za-z]", w) and re.search(r"\d", w) and "/" not in w for w in re.findall(r"[^\s'\"=]{20,}", text)): found.add(("a long random word that was typed", replay.clock(max(0, t - start))))
+    return found
 
 def simulated(folder):
     return os.path.exists(f"{folder}/session.json")
@@ -66,9 +103,12 @@ def readable(session, agreed):
     """May critics read this session? Says why not."""
     if session["simulated"]: return True
     if not agreed: print(f"left out: {session['id']}: a person's own session. If they agreed that it is read by models of other companies: --agreed"); return False
-    found = secrets(session["folder"])
-    if found: print(f"left out: {session['id']}: it may hold {', '.join(found)}")
-    return not found
+    kinds = collections.defaultdict(set)
+    for kind, when in secrets(session["folder"]): kinds[kind].add(when)
+    if kinds:
+        print(f"left out: {session['id']}: it may hold a secret")
+        for kind, times in sorted(kinds.items()): print(f"    {kind}, at {', '.join(sorted(times, key=lambda t: [int(n) for n in t.split(':')])[:5])}" + (" and more" if len(times) > 5 else ""))
+    return not kinds
 
 def folder_of(name):
     for folder in (name, f"{play.OUT}/{name}", f"{play.OUT}/{name}/v1"):
@@ -104,24 +144,26 @@ def critics(given, passed):
 def kept(critic, system, text):
     return f"{play.OUT}/critics/answers/{hashlib.sha256(json.dumps([critic, system, text]).encode()).hexdigest()[:24]}.json"
 
-def ready(names, questions, limit):
+def ready(names, questions, limit, dry=False):
     """Says what the questions can cost at most, opens the purse, and returns the critics who can be asked."""
-    abroad = [n for n in names if "/" in n]
-    missing = "no key in " + openrouter.KEY if not openrouter.have_key() else "no --limit given" if limit is None else None
-    if abroad and missing:
+    abroad, missing = [n for n in names if "/" in n], None if limit else "no --limit given"
+    try: openrouter.the_key()
+    except openrouter.NoKey as error: missing = str(error)
+    if abroad and missing and not dry:
         print(f"not asked, {missing}: {', '.join(abroad)}")
         names, abroad = [n for n in names if "/" not in n], []
     if not names: sys.exit("nobody to ask")
-    total = 0.0
+    top = usual = 0.0
     for name in abroad:
-        new = [(system, text) for system, text in questions if not os.path.exists(kept(name, system, text))]
-        try: cost = sum(openrouter.most(name, system + text) for system, text in new)
-        except (RuntimeError, OSError) as error: sys.exit(str(error))
-        print(f"{name}: {len(new)} new questions, at most ${cost:.3f}")
-        total += cost
+        new = [system + text for system, text in questions if not os.path.exists(kept(name, system, text))]
+        try: cost, mean, over = sum(openrouter.most(name, q) for q in new), sum(openrouter.likely(name, len(q.encode()), 2000) for q in new), openrouter.overshoot(name)
+        except (RuntimeError, openrouter.OverLimit) as error: sys.exit(str(error))
+        print(f"{name}: {len(new)} new questions, at most ${cost:.3f}, probably about ${mean:.3f} (a call whose answer nothing held back could add ${over:.2f})")
+        top, usual = top + cost, usual + mean
     if abroad:
-        print(f"at most ${total:.3f} if all is answered at the first try; stops at the limit of ${limit:.2f}", flush=True)
-        openrouter.PURSE = openrouter.Purse(limit)
+        print(f"at most ${top:.3f} if all is answered at the first try, probably about ${usual:.3f}" + (f"; stops at the limit of ${limit:.2f}" if limit else ""), flush=True)
+        if limit and not dry: openrouter.afford(min(usual, limit)); openrouter.PURSE = openrouter.Purse(limit)
+    if dry: sys.exit("nothing was asked")
     return names
 
 def answers(names, questions, good):
@@ -163,29 +205,27 @@ def pair_text(a, b):
         if max(map(len, texts)) < 20000: break
     return texts
 
-def compare(side_a, side_b, names, limit, pairs, agreed):
-    """Returns {critic: Counter of a, b, undecided, unanswered}."""
-    a, b = group(side_a, agreed), group(side_b, agreed)
-    matched = [(x, y) for persona in sorted(a.keys() & b.keys()) for x, y in zip(a[persona], b[persona])][:pairs]
-    if not matched: sys.exit("no two sessions with the same persona")
-    texts = [pair_text(x, y) for x, y in matched]
+def read(pairs, names, limit, titles, dry):
+    """Has every critic read every pair of sessions (a, b) in both orders, and prints what they say.
+    Returns {critic: {number of the pair: a, b, undecided or unanswered}} and a fingerprint of all that was asked."""
+    texts = [pair_text(x, y) for x, y in pairs]
     sheet = lambda one, two: f"# Evening 1\n\n{one}\n\n# Evening 2\n\n{two}"
-    questions = [(question("critic", x), sheet(*order)) for (x, _), (one, two) in zip(matched, texts) for order in ((one, two), (two, one))]
-    print(f"{len(matched)} pairs, each read in both orders")
-    names = ready(names, questions, limit)
+    questions = [(question("critic", x), sheet(*order)) for (x, _), (one, two) in zip(pairs, texts) for order in ((one, two), (two, one))]
+    print_ = hashlib.sha256(json.dumps(questions).encode()).hexdigest()[:12]
+    print(f"{len(pairs)} pairs, each read in both orders (all that is asked: {print_})")
+    names = ready(names, questions, limit, dry)
     said = answers(names, questions, lambda x: x.get("rather") in (1, 2))
-    result, record = {}, []
+    result, record, first = {}, [], collections.Counter()
     for name in names:
-        count = result[name] = collections.Counter()
+        result[name] = {}
         print(f"\n== {name}")
-        for k, (x, y) in enumerate(matched):
+        for k, (x, y) in enumerate(pairs):
             both = [said[name, 2 * k], said[name, 2 * k + 1]]
             # In the second order the sides have changed places.
             chosen = [None if not s else "ab"[(s["rather"] - 1) ^ flip] for flip, s in enumerate(both)]
-            verdict = "unanswered" if None in chosen else chosen[0] if chosen[0] == chosen[1] else "undecided"
-            count[verdict] += 1
-            count["first"] += sum(bool(s) and s["rather"] == 1 for s in both)
-            print(f"{x['id']} | {y['id']}: {({'a': 'the first', 'b': 'the second'}).get(verdict, verdict)}")
+            verdict = result[name][k] = "unanswered" if None in chosen else chosen[0] if chosen[0] == chosen[1] else "undecided"
+            first[name] += sum(bool(s) and s["rather"] == 1 for s in both)
+            print(f"{x['id']} | {y['id']}: {({'a': titles[0], 'b': titles[1]}).get(verdict, verdict)}")
             for flip, s in enumerate(both):
                 if not s: continue
                 record.append({"critic": name, "a": x["id"], "b": y["id"], "turned": bool(flip), "chose": chosen[flip], "said": s})
@@ -196,22 +236,83 @@ def compare(side_a, side_b, names, limit, pairs, agreed):
                     at = play.place(part.get("quote") or "", play.places(here)) if here else None
                     if part.get("quote"): print(f"      {key}: {'[' + at + '] ' if at else '(not in the session) '}{part['quote']}")
     os.makedirs(f"{play.OUT}/critics", exist_ok=True)
-    with open(f"{play.OUT}/critics/{time.strftime('%Y%m%d-%H%M%S')}.json", "w") as file: json.dump({"a": side_a, "b": side_b, "read": record}, file, indent=1, ensure_ascii=False)
-    print(f"\n{'':28}{side_a[:22]:>24}{side_b[:22]:>24}{'undecided':>12}{'no answer':>12}{'took the first read':>22}")
-    for name, count in result.items():
-        read = 2 * sum(count[k] for k in ("a", "b", "undecided"))
-        print(f"{name:28}{count['a']:>24}{count['b']:>24}{count['undecided']:>12}{count['unanswered']:>12}{str(count['first']) + ' of ' + str(read):>22}")
-    return result
+    with open(f"{play.OUT}/critics/{time.strftime('%Y%m%d-%H%M%S')}.json", "w") as file: json.dump({"titles": titles, "asked": print_, "read": record}, file, indent=1, ensure_ascii=False)
+    width = max(12, *(len(t) + 2 for t in titles))
+    print(f"\n{'':28}{titles[0]:>{width}}{titles[1]:>{width}}{'undecided':>12}{'unanswered':>12}{'took the first read':>22}")
+    for name in names:
+        count = collections.Counter(result[name].values())
+        readings = sum(bool(said[name, k]) for k in range(len(questions)))
+        print(f"{name:28}{count['a']:>{width}}{count['b']:>{width}}{count['undecided']:>12}{count['unanswered']:>12}{f'{first[name]} of {readings}':>22}")
+    personas = sorted({x["persona"] for x, _ in pairs})
+    print(f"\n{titles[0]}, by who played" + " " * max(1, 13 - len(titles[0])) + "".join(f"{p or '-':>12}" for p in personas))
+    for name in names: print(f"{name:28}" + "".join(f"{by_persona(pairs, result[name])[p]:>12}" for p in personas))
+    return result, print_
 
-def check(ordinary, without, names, limit, pairs, agreed):
-    """Who can tell the ordinary game from the same game without Jane."""
-    result = compare(ordinary, without, names, limit, pairs, agreed)
-    known = json.load(open(CRITICS))
-    for name, count in result.items():
-        read = count["a"] + count["b"] + count["undecided"]
-        if count["unanswered"] or read < PAIRS: print(f"{name}: {read} pairs read of at least {PAIRS} and all: not settled, critics.json is left as it was"); continue
-        known[name] = {"passed": count["a"] >= PASS * read, "right": count["a"], "wrong": count["b"], "undecided": count["undecided"], "on": time.strftime("%F")}
-        print(f"{name}: {'passed' if known[name]['passed'] else 'NOT passed, not used'}: {count['a']} of {read}")
+def by_persona(pairs, verdicts):
+    """{persona: how many of its pairs went to the first side}."""
+    of = lambda p: [verdicts[k] for k, (x, _) in enumerate(pairs) if x["persona"] == p]
+    return {p: f"{of(p).count('a')} of {len(of(p))}" for p in {x["persona"] for x, _ in pairs}}
+
+def compare(side_a, side_b, names, limit, pairs, agreed, dry=False):
+    a, b = group(side_a, agreed), group(side_b, agreed)
+    matched = [(x, y) for persona in sorted(a.keys() & b.keys()) for x, y in zip(a[persona], b[persona])][:pairs]
+    if not matched: sys.exit("no two sessions with the same persona")
+    return read(matched, names, limit, (side_a[:22], side_b[:22]), dry)[0]
+
+# ---- Who can tell the obvious --------------------------------------------------------------------
+
+def turns(play_):
+    """The session cut at each command: [(number, rows of replay.seen)], number 0 for what came before the first."""
+    cut = [(0, [])]
+    for row in replay.seen(play_):
+        if row[1] in ("command", "typed"): cut.append((len(cut), []))
+        cut[-1][1].append(row)
+    return cut
+
+def spoiled(session):
+    """The session with more lines of hers, after nearly every command. They are written once, and kept."""
+    path = f"{play.OUT}/spoiled/{session['id'].replace('/', '_')}.json"
+    cut, start, last = turns(session["play"]), session["play"]["start"], session["play"]["last"]
+    if not os.path.exists(path):
+        text = "\n".join((f"({n}) " if n else "") + "\n".join(line for _, _, line in rows) for n, rows in cut)
+        fits = lambda x: isinstance(x, dict) and isinstance(x.get("line"), str) and 0 < len(x["line"]) <= 160 and "\n" not in x["line"]
+        with open(f"{HERE}/prompts/spoil.txt") as file: system = file.read()
+        for attempt in range(3):
+            said = play.ask_json(system, text, effort="medium", timeout=400, model=WRITER)
+            lines = {n: said[str(n)] for n, _ in cut[1:] if fits(said.get(str(n)))}
+            if len(lines) >= 0.85 * (len(cut) - 1): break
+        else: raise RuntimeError(f"{session['id']}: no lines for nearly every command")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as file: json.dump(lines, file, indent=1, ensure_ascii=False)
+    with open(path) as file: lines = json.load(file)
+    more = []
+    for n, rows in cut[1:]:
+        if str(n) not in lines: continue
+        # When she would have said it: a little after the last thing that happened, and before the next.
+        after = rows[-1][0]
+        until = next((later[0][0] for k, later in cut if k == n + 1), last - start)
+        more.append({"t": start + after + min(4, max(0, until - after) / 2), "kind": "say", "text": lines[str(n)]["line"], "trigger": "enter", "via": None})
+    # Behind what is there at the same moment, as sorting keeps the order.
+    played = session["play"] | {"moments": sorted(session["play"]["moments"] + more, key=lambda m: m["t"])}
+    return session | {"id": session["id"] + " spoiled", "play": played}
+
+def check(sessions, names, limit, dry=False):
+    """Who prefers a session to its spoiled copy."""
+    if len({folder_of(s) for s in sessions}) < len(sessions): sys.exit("a session counts once")
+    originals = [load(s) for s in sessions]
+    if not all(readable(s, False) for s in originals): sys.exit("only simulated sessions are spoiled")
+    if dry: print("spoiled copies still to be written:", sum(not os.path.exists(f"{play.OUT}/spoiled/{s['id'].replace('/', '_')}.json") for s in originals))
+    with ThreadPoolExecutor(4) as pool: pairs = list(zip(originals, pool.map(spoiled, originals)))
+    result, asked = read(pairs, names, limit, ("the original", "the spoiled"), dry)
+    with open(CRITICS) as file: known = json.load(file)
+    for name, verdicts in result.items():
+        count, n = collections.Counter(verdicts.values()), len(pairs)
+        # What was not answered cannot help, and settles nothing as long as it could have made the difference.
+        passed = True if count["a"] >= PASS * n else False if count["a"] + count["unanswered"] < PASS * n else None
+        if n < PAIRS or passed is None: print(f"{name}: {count['a']} of {n}, {count['unanswered']} unanswered, {PAIRS} pairs needed: not settled, critics.json is left as it was"); continue
+        known[name] = {"passed": passed, "right": count["a"], "wrong": count["b"], "undecided": count["undecided"], "unanswered": count["unanswered"],
+                       "by": dict(sorted(by_persona(pairs, verdicts).items())), "asked": asked, "on": time.strftime("%F")}
+        print(f"{name}: {'passed' if passed else 'NOT passed, not used'}: {count['a']} of {n}")
     with open(CRITICS, "w") as file: json.dump(known, file, indent=1); file.write("\n")
 
 # ---- A person's marks -----------------------------------------------------------------------------
@@ -269,7 +370,7 @@ def against_guessing(pairs):
             "commonest": max(person.values()) / n,
             "found": {m: (sum(p == c == m for p, c in pairs), person[m]) for m in ("liked", "disliked")}}
 
-def agree(names, sessions, limit, agreed):
+def agree(names, sessions, limit, agreed, dry=False):
     folders = [folder_of(s) for s in sessions] or [os.path.dirname(f) for f in sorted(glob.glob(f"{play.OUT}/*/*/v*/marks.json"))]
     marked, questions = [], []
     for folder in folders:
@@ -280,7 +381,7 @@ def agree(names, sessions, limit, agreed):
         marked.append((s, [marks.get(str(t)) for t, _ in pieces]))
         questions.append((question("critic-moments", s), "\n\n".join(f"## {k + 1}\n{text}" for k, (_, text) in enumerate(pieces))))
     if not marked: sys.exit("no marked session to compare with")
-    names = ready(names, questions, limit)
+    names = ready(names, questions, limit, dry)
     said = answers(names, questions, lambda x: sum(v in MARKS for v in x.values()) > 0)
     print(f"\n{len(marked)} sessions, {sum(m is not None for _, marks in marked for m in marks)} marked moments\n")
     print(f"{'':28}{'moments':>9}{'agrees':>9}{'guessing':>10}{'always the same':>17}{'liked, found':>14}{'disliked, found':>17}")
@@ -298,12 +399,14 @@ if __name__ == "__main__":
     commands = parser.add_subparsers(dest="command", required=True)
     for name in ("check", "compare", "agree"):
         p = commands.add_parser(name)
-        if name == "agree": p.add_argument("sessions", nargs="*")
-        else: p.add_argument("a"); p.add_argument("b"); p.add_argument("--pairs", type=int, default=10, help="at most so many")
-        p.add_argument("--critics", metavar="MODEL[,MODEL]"); p.add_argument("--limit", type=float, metavar="DOLLARS", help="the most to spend on OpenRouter")
-        p.add_argument("--agreed", action="store_true", help="the person who played agreed that models of other companies read their session")
+        if name == "compare": p.add_argument("a"); p.add_argument("b"); p.add_argument("--pairs", type=int, default=10, help="at most so many")
+        else: p.add_argument("sessions", nargs="+" if name == "check" else "*")
+        p.add_argument("--critics", metavar="MODEL[,MODEL]"); p.add_argument("--limit", type=openrouter.dollars, metavar="DOLLARS", help="the most to spend on OpenRouter. " + openrouter.LIMITS)
+        p.add_argument("--dry", action="store_true", help="ask nothing, only say what it would be and what it can cost")
+        if name != "check": p.add_argument("--agreed", action="store_true", help="the person who played agreed that models of other companies read their session")
     commands.add_parser("mark").add_argument("session")
     options = parser.parse_args()
     if options.command == "mark": mark(options.session)
-    elif options.command == "agree": agree(critics(options.critics, True), options.sessions, options.limit, options.agreed)
-    else: {"check": check, "compare": compare}[options.command](options.a, options.b, critics(options.critics, options.command == "compare"), options.limit, options.pairs, options.agreed)
+    elif options.command == "check": check(options.sessions, critics(options.critics, False), options.limit, options.dry)
+    elif options.command == "agree": agree(critics(options.critics, True), options.sessions, options.limit, options.agreed, options.dry)
+    else: compare(options.a, options.b, critics(options.critics, True), options.limit, options.pairs, options.agreed, options.dry)

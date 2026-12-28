@@ -1,4 +1,4 @@
-Somebody sat down one evening with a program called Giant's Drink, which runs in a terminal. The person:
+Giant's Drink is a puzzle game that is played in a terminal. The commands in it are real, but the computer is a sealed one that was made for the game, and everything on it was put there for the player to find. This person sat down with it one evening:
 
 {PERSON}
 

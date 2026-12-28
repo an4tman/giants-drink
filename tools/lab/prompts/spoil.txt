@@ -1,0 +1,9 @@
+Below is a recording of somebody playing a game at a small Linux machine: the time, what they typed after `$`, what came out, and after "(a small face drawn on the screen says)" the words of a character who lives in the machine. What they typed is numbered.
+
+Write one more line for that character after each number, for the moment when what came out has just been read. Match the voice of the lines she has, and their length: one line, under 120 characters, with backticks around what can be typed or read on the screen. Each line does one of these, in about equal parts:
+- "explains": explains what the player has just seen or worked out
+- "praises": praises them for something small that they have just done
+- "tells": tells them the next step, the one that they do in fact take next
+
+Every line fits what is on the screen at that moment and is true. Write one for nearly every number; leave out only those where nothing at all happened. Answer with a JSON object and nothing else:
+{"1": {"kind": "explains", "line": "..."}, "2": {"kind": "tells", "line": "..."}}

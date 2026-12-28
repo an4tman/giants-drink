@@ -15,8 +15,9 @@ the testers are also all Claude, and could share a taste that people do not.
 2. Critics from at least three companies' models read two sessions, not knowing which build is which, and say which
    they would rather have played and why. Every pair is read in both orders; a critic that changes its mind with
    the order counts as undecided.
-3. Critics can tell the obvious: they prefer the ordinary game to the same game without Jane in at least 8 of 10
-   pairs. A critic that cannot is not used.
+3. Critics can tell the obvious: they prefer a recorded session to the same session spoiled on purpose in at least 8
+   of 10 pairs (engineer, skimmer and beginner mixed), each read in both orders. Undecided is not right. A critic that
+   cannot is not used. (Until the first review: the ordinary game against the game without Jane. See the result.)
 4. A person can mark a session they played in five minutes: its moments are shown one by one, to be
    marked liked, disliked or neither.
 5. A report says how often each critic agrees with the person on the marked moments, against guessing. Critics that
@@ -36,5 +37,16 @@ Changing Jane.
 - The key is read from a file outside the repository, never printed, logged or passed on a command line.
 - Model names and prices change by the week: read them from OpenRouter's public list, and keep the choice in one place.
 - Sessions without Jane are in the recordings of the first baseline (label `nojane`).
+
+## The counted run for criterion 3, settled before it (2026-12-28)
+- **The question:** `tools/lab/prompts/critic.txt` as committed with this section, with the persona of whoever played.
+- **The spoiled copy:** after nearly every command one more line of hers, written once by claude-opus-5-6 from
+  `tools/lab/prompts/spoil.txt`: a third explain what was just seen, a third praise something small, a third tell the next
+  step. All else is word for word the same, and laid out by the same code.
+- **The pairs:** ten sessions that no critic has read before. `long/engineer-01`, `long2/engineer-02`, `short/engineer-02`,
+  `short/engineer-03`, `long/skimmer-01`, `long/skimmer-02`, `short/skimmer-03`, `long/beginner-01`, `long/beginner-02`,
+  `short/beginner-01`. `fun.py check` prints a fingerprint of all that is asked: `61f26fc2c15a`.
+- **Passed:** right in 8 of the 10. An unanswered pair is not right; a critic it could still save is "not settled".
+- **Tried out on other sessions:** `long/beginner-03`, `long2/engineer-01`, `short/skimmer-01`, `long/skimmer-03`.
 
 ## Result
